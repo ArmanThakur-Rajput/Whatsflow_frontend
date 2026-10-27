@@ -11,160 +11,133 @@ import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { spacing } from '../../../theme/spacing';
 
+// ── Constants ─────────────────────────────────────────────────────────────────
+const PROPERTY_TYPES   = ['1RK','1BHK','1.5 BHK','2BHK','2.5 BHK','3BHK','3.5 BHK','4BHK+','Shop','Plot','Commercial'];
+const LISTING_TYPES    = ['Sale','Rent'];
+const FURNISHING_OPTS  = ['Unfurnished','Semi-Furnished','Full Furnished'];
+const PARKING_OPTS     = ['Open','Covered','None'];
+const WATER_OPTS       = ['Municipal Corporation','Gram Panchayat','Tanker','Boring'];
+const SANCTION_OPTS    = ['Yes','No'];
+const LIFT_OPTS        = ['Yes','No'];
+const FACING_OPTS      = ['North','South','East','West','North-East','North-West','South-East','South-West'];
+const POSSESSION_OPTS  = ['Ready to Move','Under Construction'];
+const PROPERTY_AGE_OPTS= ['New / Under Construction','Less than 1 year','1–3 years','3–5 years','5–10 years','10+ years'];
+
+const AMENITY_OPTIONS = [
+  'Swimming Pool','Gym','Clubhouse','Garden','Security','CCTV',
+  'Power Backup','Terrace','Visitor Parking','Kids Play Area',
+  'Jogging Track','Amphitheatre','Indoor Games Room','Yoga Room',
+  'Library','Co-working Space','EV Charging','Solar Panels',
+  'Rainwater Harvesting','STP Plant','Gas Pipeline','Intercom',
+  'Fire Safety','Gated Community','Party Hall',
+];
+
+// Document options — more will be added later
+const DOCUMENT_OPTIONS = [
+  'Sale Deed','Index II','7/12 Extract','8A Extract',
+  'NA Order','Layout Approval','Building Plan',
+  'Completion Certificate','Occupancy Certificate',
+  'Encumbrance Certificate','Property Tax Receipts',
+  'Society NOC','Registered Agreement','Power of Attorney',
+  'RERA Registration',
+];
+
+const FLOOR_OPTIONS = ['Ground', ...Array.from({length:99},(_,i)=>String(i+1))];
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
-const FLOOR_OPTIONS = ['Ground', ...Array.from({ length: 99 }, (_, i) => String(i + 1))];
-const PROPERTY_TYPES = ['1RK', '1BHK', '2BHK', '3BHK', '4BHK+', 'Shop', 'Plot', 'Commercial'];
-const FURNISHING_OPTIONS = ['Unfurnished', 'Semi-Furnished', 'Full Furnished'];
-const PARKING_OPTIONS = ['Open', 'Covered', 'None'];
-const WATER_OPTIONS   = ['Municipal Corporation', 'Gram Panchayat', 'Tanker', 'Boring'];
-const SANCTION_OPTIONS= ['Yes', 'No'];
-const LIFT_OPTIONS    = ['Yes', 'No'];
-const FACING_OPTIONS  = ['North', 'South', 'East', 'West', 'North-East', 'North-West', 'South-East', 'South-West'];
-const AMENITY_OPTIONS = ['Swimming Pool', 'Gym', 'Clubhouse', 'Garden', 'Security', 'CCTV', 'Power Backup', 'Terrace', 'Visitor Parking', 'Kids Play Area'];
-
-// Remove duplicate choices (case/spacing-insensitive) without losing the original label.
-function uniqueOptions(options: string[], currentValue?: string | string[]): string[] {
-  const result: string[] = [];
-  const seen = new Set<string>();
-  const selectedValues = Array.isArray(currentValue)
-    ? currentValue
-    : currentValue == null || !String(currentValue).trim()
-      ? []
-      : [String(currentValue)];
-  [...options, ...selectedValues].forEach((item) => {
-    const label = String(item ?? '').trim();
-    if (!label) return;
-    const key = label.replace(/\s+/g, ' ').toLocaleLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    result.push(label.replace(/\s+/g, ' '));
-  });
-  return result;
+function asText(v: unknown): string {
+  if (v === null || v === undefined) return '';
+  if (Array.isArray(v)) return v.map(String).join(', ');
+  if (typeof v === 'object') return '';
+  return String(v);
 }
-
-function asText(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  if (Array.isArray(value)) return value.map((v) => String(v ?? '')).join(', ');
-  if (typeof value === 'object') return '';
-  return String(value);
+function asArr(v: unknown): string[] {
+  if (Array.isArray(v)) return v.map(asText).filter(Boolean);
+  if (typeof v === 'string') return v.split(',').map(s=>s.trim()).filter(Boolean);
+  return [];
 }
-
-function propertyName(p: any): string {
-  return asText(p?.projectName ?? p?.society ?? p?.['society/project'] ?? p?.name);
+function propertyName(p:any): string {
+  return asText(p?.projectName ?? p?.society ?? p?.name);
 }
+function formatPriceDisplay(raw:string): string {
+  const n = parseFloat(raw.replace(/[^0-9.]/g,''));
+  if (isNaN(n)||!raw) return '';
+  if (n>=10000000) return `₹${(n/10000000).toFixed(2)} Cr`;
+  if (n>=100000)   return `₹${(n/100000).toFixed(2)} L`;
+  if (n>0)         return `₹${n.toLocaleString('en-IN')}`;
+  return '';
+}
+function getOrdinal(n:number){ const s=['th','st','nd','rd'],v=n%100; return s[(v-20)%10]||s[v]||s[0]; }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
-const SectionHeader = ({ icon, title }: { icon: string; title: string }) => (
-  <View style={styles.sectionHeader}>
-    <Ionicons name={icon as any} size={16} color={colors.primary} />
-    <Text style={styles.sectionTitle}>{title}</Text>
+const SectionHeader = ({icon,title}:{icon:string;title:string}) => (
+  <View style={s.sectionHeader}>
+    <Ionicons name={icon as any} size={16} color={colors.primary}/>
+    <Text style={s.sectionTitle}>{title}</Text>
   </View>
 );
 
-const Field = ({
-  label, required, children,
-}: { label: string; required?: boolean; children: React.ReactNode }) => (
-  <View style={styles.field}>
-    <Text style={styles.label}>
-      {label}{required ? <Text style={{ color: '#EF4444' }}> *</Text> : null}
+const Field = ({label,required,hint,children}:{label:string;required?:boolean;hint?:string;children:React.ReactNode}) => (
+  <View style={s.field}>
+    <Text style={s.label}>
+      {label}{required?<Text style={{color:'#EF4444'}}> *</Text>:null}
+      {hint?<Text style={s.labelHint}> ({hint})</Text>:null}
     </Text>
     {children}
   </View>
 );
 
-const TInput = ({
-  value, onChange, placeholder, keyboardType, multiline,
-}: {
-  value: string; onChange: (v: string) => void; placeholder?: string;
-  keyboardType?: any; multiline?: boolean;
-}) => (
+const TInput = ({value,onChange,placeholder,keyboardType,multiline}:{value:string;onChange:(v:string)=>void;placeholder?:string;keyboardType?:any;multiline?:boolean}) => (
   <TextInput
-    style={[styles.input, multiline && styles.inputMulti]}
-    value={value}
-    onChangeText={onChange}
-    placeholder={placeholder || ''}
-    placeholderTextColor={colors.textLight}
-    keyboardType={keyboardType || 'default'}
-    multiline={multiline}
-    numberOfLines={multiline ? 3 : 1}
+    style={[s.input,multiline&&s.inputMulti]}
+    value={value} onChangeText={onChange}
+    placeholder={placeholder||''} placeholderTextColor={colors.textLight}
+    keyboardType={keyboardType||'default'} multiline={multiline}
+    numberOfLines={multiline?3:1}
   />
 );
 
-const OptionPicker = ({
-  options, value, onChange,
-}: { options: string[]; value: string; onChange: (v: string) => void }) => (
-  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.optionScroll}>
-    <View style={styles.optionRow}>
-      {uniqueOptions(options, value).map((opt) => (
-        <TouchableOpacity
-          key={opt}
-          style={[styles.optionChip, value === opt && styles.optionChipActive]}
-          onPress={() => onChange(opt)}
-        >
-          <Text style={[styles.optionChipText, value === opt && styles.optionChipTextActive]}>
-            {opt}
-          </Text>
+const OptionPicker = ({options,value,onChange}:{options:string[];value:string;onChange:(v:string)=>void}) => (
+  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.optionScroll}>
+    <View style={s.optionRow}>
+      {options.map(opt=>(
+        <TouchableOpacity key={opt} style={[s.chip,value===opt&&s.chipActive]} onPress={()=>onChange(opt)}>
+          <Text style={[s.chipText,value===opt&&s.chipTextActive]}>{opt}</Text>
         </TouchableOpacity>
       ))}
     </View>
   </ScrollView>
 );
 
-const MultiPicker = ({
-  options, values, onChange,
-}: { options: string[]; values: string[]; onChange: (v: string[]) => void }) => (
-  <View style={styles.multiWrap}>
-    {uniqueOptions(options, values).map((opt) => {
-      const selected = values.includes(opt);
+const MultiPicker = ({options,values,onChange}:{options:string[];values:string[];onChange:(v:string[])=>void}) => (
+  <View style={s.multiWrap}>
+    {options.map(opt=>{
+      const sel = values.includes(opt);
       return (
-        <TouchableOpacity
-          key={opt}
-          style={[styles.optionChip, selected && styles.optionChipActive]}
-          onPress={() => {
-            if (selected) onChange(values.filter((v) => v !== opt));
-            else onChange([...values, opt]);
-          }}
-        >
-          {selected && <Ionicons name="checkmark" size={12} color={colors.white} />}
-          <Text style={[styles.optionChipText, selected && styles.optionChipTextActive]}>{opt}</Text>
+        <TouchableOpacity key={opt} style={[s.chip,sel&&s.chipActive]} onPress={()=>sel?onChange(values.filter(v=>v!==opt)):onChange([...values,opt])}>
+          {sel&&<Ionicons name="checkmark" size={11} color="#fff"/>}
+          <Text style={[s.chipText,sel&&s.chipTextActive]}>{opt}</Text>
         </TouchableOpacity>
       );
     })}
   </View>
 );
 
-// ── Price formatter helper ────────────────────────────────────────────────────
-function formatPriceDisplay(raw: string): string {
-  const n = parseFloat(raw.replace(/[^0-9.]/g, ''));
-  if (isNaN(n) || !raw) return '';
-  if (n >= 10000000) return `₹${(n / 10000000).toFixed(2)} Cr`;
-  if (n >= 100000)   return `₹${(n / 100000).toFixed(2)} L`;
-  if (n > 0)         return `₹${n.toLocaleString('en-IN')}`;
-  return '';
-}
-
-// ── Floor Picker (scrollable dropdown) ───────────────────────────────────────
-const FloorPicker = ({ value, onChange }: { value: string; onChange: (v: string) => void }) => {
-  const [open, setOpen] = React.useState(false);
+const FloorPicker = ({value,onChange}:{value:string;onChange:(v:string)=>void}) => {
+  const [open,setOpen] = React.useState(false);
   return (
     <View>
-      <TouchableOpacity style={styles.dropdownBtn} onPress={() => setOpen(!open)}>
-        <Text style={value ? styles.dropdownValue : styles.dropdownPlaceholder}>
-          {value || 'Select floor'}
-        </Text>
-        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textSecondary} />
+      <TouchableOpacity style={s.dropBtn} onPress={()=>setOpen(!open)}>
+        <Text style={value?s.dropVal:s.dropPlaceholder}>{value||'Select floor'}</Text>
+        <Ionicons name={open?'chevron-up':'chevron-down'} size={16} color={colors.textSecondary}/>
       </TouchableOpacity>
-      {open && (
-        <View style={styles.dropdownList}>
-          <ScrollView style={{ maxHeight: 200 }} nestedScrollEnabled>
-            {FLOOR_OPTIONS.map((f) => (
-              <TouchableOpacity
-                key={f}
-                style={[styles.dropdownItem, value === f && styles.dropdownItemActive]}
-                onPress={() => { onChange(f); setOpen(false); }}
-              >
-                <Text style={[styles.dropdownItemText, value === f && { color: colors.primary, fontWeight: '600' }]}>
-                  {f === 'Ground' ? 'Ground Floor' : `${f}${getOrdinal(Number(f))} Floor`}
+      {open&&(
+        <View style={s.dropList}>
+          <ScrollView style={{maxHeight:200}} nestedScrollEnabled>
+            {FLOOR_OPTIONS.map(f=>(
+              <TouchableOpacity key={f} style={[s.dropItem,value===f&&s.dropItemActive]} onPress={()=>{onChange(f);setOpen(false);}}>
+                <Text style={[s.dropItemText,value===f&&{color:colors.primary,fontWeight:'600'}]}>
+                  {f==='Ground'?'Ground Floor':`${f}${getOrdinal(Number(f))} Floor`}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -175,96 +148,90 @@ const FloorPicker = ({ value, onChange }: { value: string; onChange: (v: string)
   );
 };
 
-function getOrdinal(n: number) {
-  const s = ['th', 'st', 'nd', 'rd'];
-  const v = n % 100;
-  return s[(v - 20) % 10] || s[v] || s[0];
-}
+const PriceField = ({label,required,hint,value,onChange,suffix}:{label:string;required?:boolean;hint?:string;value:string;onChange:(v:string)=>void;suffix?:string}) => {
+  const display = formatPriceDisplay(value);
+  return (
+    <Field label={label} required={required} hint={hint}>
+      <View style={s.priceRow}>
+        <TextInput
+          style={[s.input,{flex:1}]} value={value} onChangeText={onChange}
+          placeholder="e.g. 5500000" placeholderTextColor={colors.textLight}
+          keyboardType="numeric"
+        />
+        {display?(
+          <View style={s.priceBadge}>
+            <Text style={s.priceBadgeText}>{display}{suffix||''}</Text>
+          </View>
+        ):null}
+      </View>
+    </Field>
+  );
+};
 
 // ── Main Screen ───────────────────────────────────────────────────────────────
 export default function AddPropertyScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const editProp: Property | undefined = route.params?.property;
+  const editProp: Property|undefined = route.params?.property;
   const isEdit = !!editProp;
+  const {createProperty,updateProperty} = usePropertyStore();
+  const [saving,setSaving] = React.useState(false);
 
-  const { createProperty, updateProperty } = usePropertyStore();
-  const [saving, setSaving] = React.useState(false);
-
-  // ── Form state ──────────────────────────────────────────────────────────────
+  // ── Form State ──────────────────────────────────────────────────────────────
   const [projectName,  setProjectName]  = React.useState(propertyName(editProp));
-  const [propertyType, setPropertyType] = React.useState(asText((editProp as any)?.propertyType ?? (editProp as any)?.['Property Type']));
+  const [listingType,  setListingType]  = React.useState(asText(editProp?.listingType)||'Sale');
+  const [propertyType, setPropertyType] = React.useState(asText(editProp?.propertyType));
   const [location,     setLocation]     = React.useState(asText(editProp?.location));
+  const [nearbyLocalities, setNearbyLocalities] = React.useState(asText(editProp?.nearbyLocalities));
+
+  // Price (sale)
   const [price,        setPrice]        = React.useState(asText(editProp?.price));
+  const [maintenance,  setMaintenance]  = React.useState(asText(editProp?.maintenance));
+  // Rent-specific
+  const [monthlyRent,     setMonthlyRent]     = React.useState(asText(editProp?.monthlyRent));
+  const [securityDeposit, setSecurityDeposit] = React.useState(asText(editProp?.securityDeposit));
+
+  // Possession
+  const [possession,     setPossession]     = React.useState(asText(editProp?.possession));
+  const [possessionDate, setPossessionDate] = React.useState(asText(editProp?.possessionDate));
+  const [propertyAge,    setPropertyAge]    = React.useState(asText(editProp?.propertyAge));
+
+  // Documents
+  const [documents, setDocuments] = React.useState<string[]>(asArr(editProp?.documents));
+
+  // Building
   const [floor,        setFloor]        = React.useState(asText(editProp?.floor));
   const [carpetArea,   setCarpetArea]   = React.useState(asText(editProp?.carpetArea));
-  const [buildupArea,  setBuildupArea]  = React.useState(asText(editProp?.buildupArea ?? (editProp as any)?.builtUpArea));
+  const [buildupArea,  setBuildupArea]  = React.useState(asText(editProp?.buildupArea));
   const [sanction,     setSanction]     = React.useState(asText(editProp?.sanction));
   const [parking,      setParking]      = React.useState(asText(editProp?.parking));
   const [water,        setWater]        = React.useState(asText(editProp?.water));
-  // optional
+  const [furnishing,   setFurnishing]   = React.useState(asText(editProp?.furnishing));
   const [flatConfig,   setFlatConfig]   = React.useState(asText(editProp?.flatConfig));
   const [buildingArea, setBuildingArea] = React.useState(asText(editProp?.buildingArea));
+  const [totalFloors,  setTotalFloors]  = React.useState(asText(editProp?.totalFloors));
   const [flatsOnFloor, setFlatsOnFloor] = React.useState(asText(editProp?.flatsOnFloor));
   const [lift,         setLift]         = React.useState(asText(editProp?.lift));
   const [wings,        setWings]        = React.useState(asText(editProp?.wings));
   const [facing,       setFacing]       = React.useState(asText(editProp?.facing));
-  const [amenities,    setAmenities]    = React.useState<string[]>(Array.isArray(editProp?.amenities) ? editProp.amenities.map(asText).filter(Boolean) : typeof (editProp as any)?.amenities === 'string' ? (editProp as any).amenities.split(',').map((v: string) => v.trim()).filter(Boolean) : []);
+  const [amenities,    setAmenities]    = React.useState<string[]>(asArr(editProp?.amenities));
   const [ownerName,    setOwnerName]    = React.useState(asText(editProp?.ownerName));
   const [ownerPhone,   setOwnerPhone]   = React.useState(asText(editProp?.ownerPhone));
   const [tenantPhone,  setTenantPhone]  = React.useState(asText(editProp?.tenantPhone));
   const [gmapsLink,    setGmapsLink]    = React.useState(asText(editProp?.gmapsLink));
   const [notes,        setNotes]        = React.useState(asText(editProp?.notes));
-  const [furnishing,   setFurnishing]   = React.useState(asText((editProp as any)?.furnishing));
 
-  // Navigation can reuse this screen instance when switching between properties.
-  // Sync every field from the newly selected property so edit forms never show stale data.
-  React.useEffect(() => {
-    const p: any = route.params?.property;
-    if (!p) {
-      setProjectName(''); setPropertyType(''); setLocation(''); setPrice(''); setFloor('');
-      setCarpetArea(''); setBuildupArea(''); setSanction(''); setParking(''); setWater('');
-      setFlatConfig(''); setBuildingArea(''); setFlatsOnFloor(''); setLift(''); setWings('');
-      setFacing(''); setAmenities([]); setOwnerName(''); setOwnerPhone(''); setTenantPhone('');
-      setGmapsLink(''); setNotes(''); setFurnishing('');
-      return;
-    }
-    setProjectName(propertyName(p));
-    setPropertyType(asText(p.propertyType ?? p['Property Type']));
-    setLocation(asText(p.location));
-    setPrice(asText(p.price));
-    setFloor(asText(p.floor));
-    setCarpetArea(asText(p.carpetArea));
-    setBuildupArea(asText(p.buildupArea ?? p.builtUpArea));
-    setSanction(asText(p.sanction));
-    setParking(asText(p.parking));
-    setWater(asText(p.water));
-    setFlatConfig(asText(p.flatConfig));
-    setBuildingArea(asText(p.buildingArea));
-    setFlatsOnFloor(asText(p.flatsOnFloor));
-    setLift(asText(p.lift));
-    setWings(asText(p.wings));
-    setFacing(asText(p.facing));
-    setAmenities(Array.isArray(p.amenities) ? p.amenities.map(asText).filter(Boolean) : typeof p.amenities === 'string' ? p.amenities.split(',').map((v: string) => v.trim()).filter(Boolean) : []);
-    setOwnerName(asText(p.ownerName));
-    setOwnerPhone(asText(p.ownerPhone));
-    setTenantPhone(asText(p.tenantPhone));
-    setGmapsLink(asText(p.gmapsLink));
-    setNotes(asText(p.notes));
-    setFurnishing(asText(p.furnishing));
-  }, [route.params?.property?._id, route.params?.property?.id, route.params?.property]);
-
-  const priceDisplay = formatPriceDisplay(price);
+  const isRent = listingType === 'Rent';
 
   const validate = () => {
-    if (!projectName.trim()) return 'Society/Project Name is required';
-    if (!propertyType)       return 'Property Type is required';
-    if (!location.trim())    return 'Location is required';
-    if (!price.trim())       return 'Price is required';
-    if (!floor && propertyType !== 'Plot') return 'Floor is required';
-    if (!sanction)           return 'Sanction is required';
-    if (!parking)            return 'Parking is required';
-    if (!water)              return 'Water source is required';
+    if (!projectName.trim())    return 'Society/Project Name is required';
+    if (!propertyType)          return 'Property Type is required';
+    if (!location.trim())       return 'Location is required';
+    if (!price.trim())          return 'Price is required';
+    if (!floor && propertyType!=='Plot') return 'Floor is required';
+    if (!sanction)              return 'Sanction is required';
+    if (!parking)               return 'Parking is required';
+    if (!water)                 return 'Water source is required';
     return null;
   };
 
@@ -273,13 +240,20 @@ export default function AddPropertyScreen() {
     if (err) { Alert.alert('Incomplete', err); return; }
 
     const payload: Partial<Property> = {
-      projectName, propertyType, location, price, floor,
-      carpetArea, buildupArea, sanction: sanction as any,
-      parking: parking as any, water: water as any,
-      flatConfig, buildingArea, flatsOnFloor,
+      projectName, listingType: listingType as 'Sale'|'Rent',
+      propertyType, location, nearbyLocalities,
+      price, maintenance: maintenance||undefined,
+      monthlyRent: isRent&&monthlyRent ? monthlyRent : undefined,
+      securityDeposit: isRent&&securityDeposit ? securityDeposit : undefined,
+      possession: possession as any, possessionDate: possession==='Under Construction'&&possessionDate ? possessionDate : undefined,
+      propertyAge: propertyAge||undefined,
+      documents,
+      floor, carpetArea, buildupArea,
+      sanction: sanction as any, parking: parking as any, water: water as any,
+      furnishing: furnishing as any, flatConfig,
+      buildingArea, totalFloors, flatsOnFloor,
       lift: lift as any, wings, facing, amenities,
       ownerName, ownerPhone, tenantPhone, gmapsLink, notes,
-      furnishing: furnishing as any,
     };
 
     try {
@@ -287,218 +261,151 @@ export default function AddPropertyScreen() {
       if (isEdit) await updateProperty(editProp!._id, payload);
       else        await createProperty(payload);
       navigation.goBack();
-    } catch (e: any) {
+    } catch (e:any) {
       Alert.alert('Error', e?.response?.data?.message || e.message);
-    } finally {
-      setSaving(false);
-    }
+    } finally { setSaving(false); }
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      {/* ── Nav Header ── */}
-      <View style={styles.navHeader}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
+    <SafeAreaView style={s.container} edges={['top']}>
+      <View style={s.navHeader}>
+        <TouchableOpacity onPress={()=>navigation.goBack()} style={s.backBtn}>
+          <Ionicons name="arrow-back" size={22} color={colors.textPrimary}/>
         </TouchableOpacity>
-        <Text style={styles.navTitle}>{isEdit ? 'Edit Property' : 'Add Property'}</Text>
-        <TouchableOpacity style={styles.saveHeaderBtn} onPress={handleSave} disabled={saving}>
-          {saving
-            ? <ActivityIndicator size="small" color={colors.white} />
-            : <Text style={styles.saveHeaderText}>Save</Text>}
+        <Text style={s.navTitle}>{isEdit?'Edit Property':'Add Property'}</Text>
+        <TouchableOpacity style={s.saveHdrBtn} onPress={handleSave} disabled={saving}>
+          {saving?<ActivityIndicator size="small" color={colors.white}/>:<Text style={s.saveHdrText}>Save</Text>}
         </TouchableOpacity>
       </View>
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
-        >
+      <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
 
-          {/* ═══════════════════════════════════════════════════════════
-              SECTION 1 — Property Identity
-          ═══════════════════════════════════════════════════════════ */}
-          <SectionHeader icon="business" title="Property Details" />
-          <View style={styles.section}>
-
+          {/* ═══ 1 — Listing Type & Identity ════════════════════════════ */}
+          <SectionHeader icon="pricetag" title="Listing Details"/>
+          <View style={s.section}>
+            <Field label="Listing Type" required>
+              <OptionPicker options={LISTING_TYPES} value={listingType} onChange={setListingType}/>
+            </Field>
             <Field label="Society / Project Name" required>
-              <TInput value={projectName} onChange={setProjectName} placeholder="e.g. Green Valley CHS" />
+              <TInput value={projectName} onChange={setProjectName} placeholder="e.g. Green Valley CHS"/>
             </Field>
-
             <Field label="Property Type" required>
-              <OptionPicker options={PROPERTY_TYPES} value={propertyType} onChange={(v) => {
-                setPropertyType(v);
-                // Reset floor when switching to/from Plot
-                if (v === 'Plot') setFloor('');
-              }} />
+              <OptionPicker options={PROPERTY_TYPES} value={propertyType} onChange={(v)=>{setPropertyType(v);if(v==='Plot')setFloor('');}}/>
             </Field>
-
             <Field label="Location" required>
-              <TInput value={location} onChange={setLocation} placeholder="e.g. Baner, Pune" />
+              <TInput value={location} onChange={setLocation} placeholder="e.g. Baner, Pune"/>
             </Field>
+            <Field label="Nearby Localities" hint="optional">
+              <TInput value={nearbyLocalities} onChange={setNearbyLocalities} placeholder="e.g. Aundh, Balewadi, Wakad"/>
+            </Field>
+          </View>
 
-            {propertyType !== 'Plot' && (
-              <Field label="Floor" required>
-                <FloorPicker value={floor} onChange={setFloor} />
+          {/* ═══ 2 — Price ═══════════════════════════════════════════════ */}
+          <SectionHeader icon="cash" title={isRent ? 'Rent & Deposit' : 'Price'}/>
+          <View style={s.section}>
+            <PriceField label="Listing Price (₹)" required value={price} onChange={setPrice}/>
+            {isRent && (
+              <>
+                <PriceField label="Monthly Rent (₹)" hint="optional" value={monthlyRent} onChange={setMonthlyRent} suffix="/mo"/>
+                <PriceField label="Security Deposit (₹)" hint="optional" value={securityDeposit} onChange={setSecurityDeposit}/>
+              </>
+            )}
+            <PriceField label="Maintenance Charges (₹/month)" hint="optional" value={maintenance} onChange={setMaintenance} suffix="/mo"/>
+          </View>
+
+          {/* ═══ 3 — Possession ══════════════════════════════════════════ */}
+          <SectionHeader icon="home" title="Possession & Age"/>
+          <View style={s.section}>
+            <Field label="Possession Status">
+              <OptionPicker options={POSSESSION_OPTS} value={possession} onChange={setPossession}/>
+            </Field>
+            {possession==='Under Construction' && (
+              <Field label="Expected Possession Date" hint="optional">
+                <TInput value={possessionDate} onChange={setPossessionDate} placeholder="e.g. December 2025"/>
               </Field>
             )}
-
-            <Field label="Furnishing">
-              <OptionPicker options={FURNISHING_OPTIONS} value={furnishing} onChange={setFurnishing} />
+            <Field label="Property Age">
+              <OptionPicker options={PROPERTY_AGE_OPTS} value={propertyAge} onChange={setPropertyAge}/>
             </Field>
-
           </View>
 
-          {/* ═══════════════════════════════════════════════════════════
-              SECTION 2 — Price
-          ═══════════════════════════════════════════════════════════ */}
-          <SectionHeader icon="cash" title="Property Price" />
-          <View style={styles.section}>
-
-            <Field label="Price (₹)" required>
-              <View style={styles.priceRow}>
-                <TextInput
-                  style={[styles.input, { flex: 1 }]}
-                  value={price}
-                  onChangeText={setPrice}
-                  placeholder="e.g. 5500000"
-                  placeholderTextColor={colors.textLight}
-                  keyboardType="numeric"
-                />
-                {priceDisplay ? (
-                  <View style={styles.priceBadge}>
-                    <Text style={styles.priceBadgeText}>{priceDisplay}</Text>
-                  </View>
-                ) : null}
-              </View>
-            </Field>
-
-          </View>
-
-          {/* ═══════════════════════════════════════════════════════════
-              SECTION 3 — Area & Building Specs
-          ═══════════════════════════════════════════════════════════ */}
-          <SectionHeader icon="resize" title="Area & Specifications" />
-          <View style={styles.section}>
-
-            <View style={styles.row2}>
-              <View style={{ flex: 1 }}>
-                <Field label="Carpet Area">
-                  <TInput value={carpetArea} onChange={setCarpetArea} placeholder="e.g. 650 sqft" />
-                </Field>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Field label="Buildup Area">
-                  <TInput value={buildupArea} onChange={setBuildupArea} placeholder="e.g. 780 sqft" />
-                </Field>
-              </View>
+          {/* ═══ 4 — Specs ═══════════════════════════════════════════════ */}
+          <SectionHeader icon="resize" title="Area & Specifications"/>
+          <View style={s.section}>
+            {propertyType!=='Plot'&&(
+              <Field label="Floor" required>
+                <FloorPicker value={floor} onChange={setFloor}/>
+              </Field>
+            )}
+            <View style={s.row2}>
+              <View style={{flex:1}}><Field label="Carpet Area"><TInput value={carpetArea} onChange={setCarpetArea} placeholder="e.g. 650 sqft"/></Field></View>
+              <View style={{flex:1}}><Field label="Buildup Area"><TInput value={buildupArea} onChange={setBuildupArea} placeholder="e.g. 780 sqft"/></Field></View>
             </View>
-
             <Field label="Sanction" required>
-              <OptionPicker options={SANCTION_OPTIONS} value={sanction} onChange={setSanction} />
+              <OptionPicker options={SANCTION_OPTS} value={sanction} onChange={setSanction}/>
             </Field>
-
             <Field label="Parking" required>
-              <OptionPicker options={PARKING_OPTIONS} value={parking} onChange={setParking} />
+              <OptionPicker options={PARKING_OPTS} value={parking} onChange={setParking}/>
             </Field>
-
             <Field label="Water Source" required>
-              <OptionPicker options={WATER_OPTIONS} value={water} onChange={setWater} />
+              <OptionPicker options={WATER_OPTS} value={water} onChange={setWater}/>
             </Field>
-
+            <Field label="Furnishing">
+              <OptionPicker options={FURNISHING_OPTS} value={furnishing} onChange={setFurnishing}/>
+            </Field>
           </View>
 
-          {/* ═══════════════════════════════════════════════════════════
-              SECTION 4 — Building Info (Optional)
-          ═══════════════════════════════════════════════════════════ */}
-          <SectionHeader icon="layers" title="Building Info (Optional)" />
-          <View style={styles.section}>
-
-            <View style={styles.row2}>
-              <View style={{ flex: 1 }}>
-                <Field label="Building Area">
-                  <TInput value={buildingArea} onChange={setBuildingArea} placeholder="e.g. 2000 sqft" />
-                </Field>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Field label="Flats on Same Floor">
-                  <TInput value={flatsOnFloor} onChange={setFlatsOnFloor} placeholder="e.g. 4" keyboardType="numeric" />
-                </Field>
-              </View>
+          {/* ═══ 5 — Building Info ════════════════════════════════════════ */}
+          <SectionHeader icon="layers" title="Building Info (Optional)"/>
+          <View style={s.section}>
+            <View style={s.row2}>
+              <View style={{flex:1}}><Field label="Building Area"><TInput value={buildingArea} onChange={setBuildingArea} placeholder="e.g. 2000 sqft"/></Field></View>
+              <View style={{flex:1}}><Field label="Total Floors" hint="optional"><TInput value={totalFloors} onChange={setTotalFloors} placeholder="e.g. 12" keyboardType="numeric"/></Field></View>
             </View>
-
-            <View style={styles.row2}>
-              <View style={{ flex: 1 }}>
-                <Field label="Lift">
-                  <OptionPicker options={LIFT_OPTIONS} value={lift} onChange={setLift} />
-                </Field>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Field label="Wings">
-                  <TInput value={wings} onChange={setWings} placeholder="e.g. A, B, C" />
-                </Field>
-              </View>
+            <View style={s.row2}>
+              <View style={{flex:1}}><Field label="Flats on Same Floor"><TInput value={flatsOnFloor} onChange={setFlatsOnFloor} placeholder="e.g. 4" keyboardType="numeric"/></Field></View>
+              <View style={{flex:1}}><Field label="Wings"><TInput value={wings} onChange={setWings} placeholder="e.g. A, B, C"/></Field></View>
             </View>
-
-            <Field label="Facing">
-              <OptionPicker options={FACING_OPTIONS} value={facing} onChange={setFacing} />
-            </Field>
-
+            <View style={s.row2}>
+              <View style={{flex:1}}><Field label="Lift"><OptionPicker options={LIFT_OPTS} value={lift} onChange={setLift}/></Field></View>
+              <View style={{flex:1}}><Field label="Facing"><OptionPicker options={FACING_OPTS} value={facing} onChange={setFacing}/></Field></View>
+            </View>
             <Field label="Amenities">
-              <MultiPicker options={AMENITY_OPTIONS} values={amenities} onChange={setAmenities} />
+              <MultiPicker options={AMENITY_OPTIONS} values={amenities} onChange={setAmenities}/>
             </Field>
-
           </View>
 
-          {/* ═══════════════════════════════════════════════════════════
-              SECTION 5 — Contact & Links (Optional)
-          ═══════════════════════════════════════════════════════════ */}
-          <SectionHeader icon="person" title="Contact & Links (Optional)" />
-          <View style={styles.section}>
+          {/* ═══ 6 — Documents ════════════════════════════════════════════ */}
+          <SectionHeader icon="document-text" title="Documents Available"/>
+          <View style={s.section}>
+            <Text style={s.subText}>Select all documents the seller has available</Text>
+            <MultiPicker options={DOCUMENT_OPTIONS} values={documents} onChange={setDocuments}/>
+          </View>
 
-            <View style={styles.row2}>
-              <View style={{ flex: 1 }}>
-                <Field label="Owner Name">
-                  <TInput value={ownerName} onChange={setOwnerName} placeholder="Owner name" />
-                </Field>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Field label="Owner Phone">
-                  <TInput value={ownerPhone} onChange={setOwnerPhone} placeholder="Phone" keyboardType="phone-pad" />
-                </Field>
-              </View>
+          {/* ═══ 7 — Contact ══════════════════════════════════════════════ */}
+          <SectionHeader icon="person" title="Contact & Links (Optional)"/>
+          <View style={s.section}>
+            <View style={s.row2}>
+              <View style={{flex:1}}><Field label="Owner Name"><TInput value={ownerName} onChange={setOwnerName} placeholder="Owner name"/></Field></View>
+              <View style={{flex:1}}><Field label="Owner Phone"><TInput value={ownerPhone} onChange={setOwnerPhone} placeholder="Phone" keyboardType="phone-pad"/></Field></View>
             </View>
-
             <Field label="Tenant Phone">
-              <TInput value={tenantPhone} onChange={setTenantPhone} placeholder="Tenant phone" keyboardType="phone-pad" />
+              <TInput value={tenantPhone} onChange={setTenantPhone} placeholder="Tenant phone" keyboardType="phone-pad"/>
             </Field>
-
             <Field label="Google Maps Link">
-              <TInput value={gmapsLink} onChange={setGmapsLink} placeholder="https://maps.google.com/..." />
+              <TInput value={gmapsLink} onChange={setGmapsLink} placeholder="https://maps.google.com/..."/>
             </Field>
-
             <Field label="Notes">
-              <TInput value={notes} onChange={setNotes} placeholder="Any additional notes…" multiline />
+              <TInput value={notes} onChange={setNotes} placeholder="Any additional notes…" multiline/>
             </Field>
-
           </View>
 
-          {/* ── Save Button ── */}
-          <TouchableOpacity
-            style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
-            onPress={handleSave}
-            disabled={saving}
-          >
+          {/* Save */}
+          <TouchableOpacity style={[s.saveBtn,saving&&s.saveBtnOff]} onPress={handleSave} disabled={saving}>
             {saving
-              ? <ActivityIndicator color={colors.white} />
-              : <>
-                  <Ionicons name={isEdit ? 'save-outline' : 'add-circle-outline'} size={20} color={colors.white} />
-                  <Text style={styles.saveBtnText}>{isEdit ? 'Update Property' : 'Add Property'}</Text>
-                </>}
+              ?<ActivityIndicator color={colors.white}/>
+              :<><Ionicons name={isEdit?'save-outline':'add-circle-outline'} size={20} color={colors.white}/><Text style={s.saveBtnText}>{isEdit?'Update Property':'Add Property'}</Text></>}
           </TouchableOpacity>
 
         </ScrollView>
@@ -507,40 +414,43 @@ export default function AddPropertyScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container:       { flex: 1, backgroundColor: colors.background },
-  navHeader:       { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.base, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.white },
-  backBtn:         { padding: spacing.xs, marginRight: spacing.sm },
-  navTitle:        { flex: 1, fontSize: typography.lg, fontWeight: typography.bold, color: colors.textPrimary },
-  saveHeaderBtn:   { backgroundColor: colors.primary, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: 10 },
-  saveHeaderText:  { color: colors.white, fontWeight: typography.semiBold, fontSize: typography.sm },
-  scroll:          { padding: spacing.base, paddingBottom: 40 },
-  sectionHeader:   { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.lg, marginBottom: spacing.xs },
-  sectionTitle:    { fontSize: typography.base, fontWeight: typography.bold, color: colors.textPrimary },
-  section:         { backgroundColor: colors.white, borderRadius: 16, padding: spacing.base, gap: spacing.sm, elevation: 1, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 3, borderWidth: 1, borderColor: '#F0F0F0' },
-  field:           { gap: 6 },
-  label:           { fontSize: typography.xs, fontWeight: typography.semiBold, color: colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.4 },
-  input:           { backgroundColor: '#F8F8F8', borderRadius: 10, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.sm, paddingVertical: 10, fontSize: typography.sm, color: colors.textPrimary },
-  inputMulti:      { minHeight: 80, textAlignVertical: 'top' },
-  priceRow:        { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  priceBadge:      { backgroundColor: '#ECFDF5', paddingHorizontal: spacing.sm, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: '#A7F3D0' },
-  priceBadgeText:  { fontSize: typography.sm, fontWeight: typography.bold, color: '#059669' },
-  row2:            { flexDirection: 'row', gap: spacing.sm },
-  optionScroll:    { marginTop: 2 },
-  optionRow:       { flexDirection: 'row', gap: spacing.xs },
-  multiWrap:       { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  optionChip:      { paddingHorizontal: spacing.sm, paddingVertical: 7, borderRadius: 20, borderWidth: 1.5, borderColor: colors.border, backgroundColor: '#F8F8F8', flexDirection: 'row', alignItems: 'center', gap: 3 },
-  optionChipActive:{ backgroundColor: colors.primary, borderColor: colors.primary },
-  optionChipText:  { fontSize: typography.xs, color: colors.textSecondary, fontWeight: typography.medium },
-  optionChipTextActive: { color: colors.white, fontWeight: typography.semiBold },
-  dropdownBtn:     { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#F8F8F8', borderRadius: 10, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.sm, paddingVertical: 11 },
-  dropdownValue:   { fontSize: typography.sm, color: colors.textPrimary },
-  dropdownPlaceholder: { fontSize: typography.sm, color: colors.textLight },
-  dropdownList:    { borderWidth: 1, borderColor: colors.border, borderRadius: 10, backgroundColor: colors.white, marginTop: 4, elevation: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4 },
-  dropdownItem:    { paddingHorizontal: spacing.base, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: '#F5F5F5' },
-  dropdownItemActive: { backgroundColor: colors.primaryLight },
-  dropdownItemText:{ fontSize: typography.sm, color: colors.textPrimary },
-  saveBtn:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, backgroundColor: colors.primary, borderRadius: 16, paddingVertical: 16, marginTop: spacing.xl },
-  saveBtnDisabled: { opacity: 0.6 },
-  saveBtnText:     { color: colors.white, fontSize: typography.base, fontWeight: typography.bold },
+// ── Styles ────────────────────────────────────────────────────────────────────
+const s = StyleSheet.create({
+  container:    { flex:1, backgroundColor: colors.background },
+  navHeader:    { flexDirection:'row', alignItems:'center', paddingHorizontal:spacing.base, paddingVertical:spacing.sm, borderBottomWidth:1, borderBottomColor:colors.border, backgroundColor:colors.white },
+  backBtn:      { padding:spacing.xs, marginRight:spacing.sm },
+  navTitle:     { flex:1, fontSize:typography.lg, fontWeight:typography.bold, color:colors.textPrimary },
+  saveHdrBtn:   { backgroundColor:colors.primary, paddingHorizontal:spacing.md, paddingVertical:spacing.xs, borderRadius:10 },
+  saveHdrText:  { color:colors.white, fontWeight:typography.semiBold, fontSize:typography.sm },
+  scroll:       { padding:spacing.base, paddingBottom:40 },
+  sectionHeader:{ flexDirection:'row', alignItems:'center', gap:spacing.sm, marginTop:spacing.lg, marginBottom:spacing.xs },
+  sectionTitle: { fontSize:typography.base, fontWeight:typography.bold, color:colors.textPrimary },
+  section:      { backgroundColor:colors.white, borderRadius:16, padding:spacing.base, gap:spacing.sm, elevation:1, shadowColor:'#000', shadowOffset:{width:0,height:1}, shadowOpacity:0.05, shadowRadius:3, borderWidth:1, borderColor:'#F0F0F0' },
+  field:        { gap:6 },
+  label:        { fontSize:typography.xs, fontWeight:typography.semiBold, color:colors.textSecondary, textTransform:'uppercase', letterSpacing:0.4 },
+  labelHint:    { textTransform:'none', letterSpacing:0, color:colors.textLight, fontWeight:'400' },
+  input:        { backgroundColor:'#F8F8F8', borderRadius:10, borderWidth:1, borderColor:colors.border, paddingHorizontal:spacing.sm, paddingVertical:10, fontSize:typography.sm, color:colors.textPrimary },
+  inputMulti:   { minHeight:80, textAlignVertical:'top' },
+  priceRow:     { flexDirection:'row', alignItems:'center', gap:spacing.sm },
+  priceBadge:   { backgroundColor:'#ECFDF5', paddingHorizontal:spacing.sm, paddingVertical:8, borderRadius:10, borderWidth:1, borderColor:'#A7F3D0' },
+  priceBadgeText:{ fontSize:typography.sm, fontWeight:typography.bold, color:'#059669' },
+  row2:         { flexDirection:'row', gap:spacing.sm },
+  optionScroll: { marginTop:2 },
+  optionRow:    { flexDirection:'row', gap:spacing.xs },
+  multiWrap:    { flexDirection:'row', flexWrap:'wrap', gap:spacing.xs },
+  chip:         { paddingHorizontal:spacing.sm, paddingVertical:7, borderRadius:20, borderWidth:1.5, borderColor:colors.border, backgroundColor:'#F8F8F8', flexDirection:'row', alignItems:'center', gap:3 },
+  chipActive:   { backgroundColor:colors.primary, borderColor:colors.primary },
+  chipText:     { fontSize:typography.xs, color:colors.textSecondary, fontWeight:typography.medium },
+  chipTextActive:{ color:colors.white, fontWeight:typography.semiBold },
+  dropBtn:      { flexDirection:'row', justifyContent:'space-between', alignItems:'center', backgroundColor:'#F8F8F8', borderRadius:10, borderWidth:1, borderColor:colors.border, paddingHorizontal:spacing.sm, paddingVertical:11 },
+  dropVal:      { fontSize:typography.sm, color:colors.textPrimary },
+  dropPlaceholder:{ fontSize:typography.sm, color:colors.textLight },
+  dropList:     { borderWidth:1, borderColor:colors.border, borderRadius:10, backgroundColor:colors.white, marginTop:4, elevation:4, shadowColor:'#000', shadowOffset:{width:0,height:2}, shadowOpacity:0.1, shadowRadius:4 },
+  dropItem:     { paddingHorizontal:spacing.base, paddingVertical:11, borderBottomWidth:1, borderBottomColor:'#F5F5F5' },
+  dropItemActive:{ backgroundColor:colors.primaryLight||'#EEF4FF' },
+  dropItemText: { fontSize:typography.sm, color:colors.textPrimary },
+  subText:      { fontSize:typography.xs, color:colors.textLight, marginBottom:4 },
+  saveBtn:      { flexDirection:'row', alignItems:'center', justifyContent:'center', gap:spacing.sm, backgroundColor:colors.primary, borderRadius:16, paddingVertical:16, marginTop:spacing.xl },
+  saveBtnOff:   { opacity:0.6 },
+  saveBtnText:  { color:colors.white, fontSize:typography.base, fontWeight:typography.bold },
 });

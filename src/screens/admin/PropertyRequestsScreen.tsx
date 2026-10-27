@@ -150,6 +150,98 @@ function EditModal({
   );
 }
 
+// ─── Detail Modal (read-only) ─────────────────────────────────────────────────
+function DetailModal({
+  visible,
+  item,
+  onClose,
+  onEdit,
+}: {
+  visible: boolean;
+  item: PropertyRequest | null;
+  onClose: () => void;
+  onEdit: () => void;
+}) {
+  if (!item) return null;
+  const Row = ({ icon, label, value }: { icon: string; label: string; value?: string | number }) => {
+    if (!value && value !== 0) return null;
+    return (
+      <View style={ds.row}>
+        <View style={ds.iconWrap}>
+          <Ionicons name={icon as any} size={16} color={BLUE} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={ds.rowLabel}>{label}</Text>
+          <Text style={ds.rowValue}>{String(value)}</Text>
+        </View>
+      </View>
+    );
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View style={ds.backdrop}>
+        <View style={ds.sheet}>
+          {/* Handle */}
+          <View style={ds.handle} />
+          {/* Header */}
+          <View style={ds.header}>
+            <View style={ds.headerLeft}>
+              <View style={ds.headerIcon}>
+                <Ionicons name="clipboard-outline" size={20} color={BLUE} />
+              </View>
+              <View>
+                <Text style={ds.title} numberOfLines={2}>
+                  {item.society || item.location || 'Property Request'}
+                </Text>
+                <Text style={ds.reqId}>ID: {item.requestId}</Text>
+              </View>
+            </View>
+            <TouchableOpacity onPress={onClose} style={ds.closeBtn}>
+              <Ionicons name="close" size={20} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Status badge */}
+          <View style={ds.statusWrap}>
+            <View style={[ds.statusBadge, { backgroundColor: item.status === 'pending' ? '#FEF9C3' : '#DCFCE7' }]}>
+              <View style={[ds.statusDot, { backgroundColor: item.status === 'pending' ? '#D97706' : '#16A34A' }]} />
+              <Text style={[ds.statusText, { color: item.status === 'pending' ? '#92400E' : '#166534' }]}>
+                {(item.status || 'pending').charAt(0).toUpperCase() + (item.status || 'pending').slice(1)}
+              </Text>
+            </View>
+          </View>
+
+          <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
+            <View style={ds.section}>
+              <Text style={ds.sectionTitle}>Request Details</Text>
+              <Row icon="business-outline"      label="Society / Project" value={item.society} />
+              <Row icon="location-outline"      label="Location / Area"   value={item.location} />
+              <Row icon="home-outline"          label="BHK Config"        value={item.bhk} />
+              <Row icon="cash-outline"          label="Budget"            value={item.budget ?? item.price} />
+              <Row icon="layers-outline"        label="Property Type"     value={item.propertyType} />
+              <Row icon="document-text-outline" label="Notes"             value={(item as any).notes} />
+              {item.createdAt && (
+                <Row icon="time-outline" label="Requested On"
+                  value={new Date(item.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                />
+              )}
+            </View>
+          </ScrollView>
+
+          {/* Footer — Edit button */}
+          <View style={ds.footer}>
+            <TouchableOpacity style={ds.editBtn} onPress={onEdit}>
+              <Ionicons name="pencil-outline" size={17} color="#fff" />
+              <Text style={ds.editBtnText}>Edit Request</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 export default function PropertyRequestsScreen() {
   const navigation = useNavigation<any>();
@@ -162,6 +254,10 @@ export default function PropertyRequestsScreen() {
   const [editItem, setEditItem] = useState<PropertyRequest | null>(null);
   const [editVisible, setEditVisible] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Detail modal state
+  const [detailItem, setDetailItem] = useState<PropertyRequest | null>(null);
+  const [detailVisible, setDetailVisible] = useState(false);
 
   const loadRequests = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true); else setLoading(true);
@@ -258,7 +354,7 @@ export default function PropertyRequestsScreen() {
       <View style={styles.cardMain}>
         {/* Title row */}
         <View style={styles.cardTitleRow}>
-          <TouchableOpacity style={{ flex: 1 }} onPress={() => openEdit(item)} activeOpacity={0.8}>
+          <TouchableOpacity style={{ flex: 1 }} onPress={() => { setDetailItem(item); setDetailVisible(true); }} activeOpacity={0.8}>
             <Text style={styles.society} numberOfLines={2}>
               {item.society || item.location || 'Property requirement'}
             </Text>
@@ -294,8 +390,8 @@ export default function PropertyRequestsScreen() {
 
         <View style={styles.cardFooter}>
           <Text style={styles.requestId}>ID: {item.requestId}</Text>
-          <TouchableOpacity style={styles.editLink} onPress={() => openEdit(item)}>
-            <Text style={styles.editLinkText}>Edit details</Text>
+          <TouchableOpacity style={styles.editLink} onPress={() => { setDetailItem(item); setDetailVisible(true); }}>
+            <Text style={styles.editLinkText}>View details</Text>
             <Ionicons name="chevron-forward" size={13} color={BLUE} />
           </TouchableOpacity>
         </View>
@@ -315,7 +411,7 @@ export default function PropertyRequestsScreen() {
         </View>
         <View style={styles.headerText}>
           <Text style={styles.headerTitle}>Property Requests</Text>
-          <Text style={styles.headerSub}>Pending requirements — tap a card to edit</Text>
+          <Text style={styles.headerSub}>Tap a card to view · pencil to edit</Text>
         </View>
         <View style={styles.count}>
           <Text style={styles.countText}>{requests.length}</Text>
@@ -367,6 +463,16 @@ export default function PropertyRequestsScreen() {
         />
       )}
 
+      <DetailModal
+        visible={detailVisible}
+        item={detailItem}
+        onClose={() => setDetailVisible(false)}
+        onEdit={() => {
+          setDetailVisible(false);
+          if (detailItem) { setEditItem(detailItem); setEditVisible(true); }
+        }}
+      />
+
       <EditModal
         visible={editVisible}
         item={editItem}
@@ -416,6 +522,32 @@ const styles = StyleSheet.create({
   muted:        { color: '#64748B', fontSize: 13, textAlign: 'center', marginTop: 9, lineHeight: 20 },
   retry:        { marginTop: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#1D4ED8', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 12 },
   retryText:    { color: '#fff', fontWeight: '700', fontSize: 13 },
+});
+
+// ── Detail Modal Styles ───────────────────────────────────────────────────────
+const ds = StyleSheet.create({
+  backdrop:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  sheet:        { backgroundColor: '#fff', borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '88%', paddingBottom: 34 },
+  handle:       { width: 40, height: 4, backgroundColor: '#E2E8F0', borderRadius: 2, alignSelf: 'center', marginTop: 10, marginBottom: 4 },
+  header:       { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#F0F4F8' },
+  headerLeft:   { flexDirection: 'row', alignItems: 'flex-start', gap: 12, flex: 1 },
+  headerIcon:   { width: 40, height: 40, borderRadius: 12, backgroundColor: '#EEF4FF', alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  title:        { fontSize: 16, fontWeight: '800', color: '#111827', flex: 1, paddingRight: 8 },
+  reqId:        { fontSize: 11, color: '#94A3B8', marginTop: 2 },
+  closeBtn:     { width: 32, height: 32, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  statusWrap:   { paddingHorizontal: 20, paddingVertical: 10 },
+  statusBadge:  { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
+  statusDot:    { width: 7, height: 7, borderRadius: 4 },
+  statusText:   { fontSize: 12, fontWeight: '700' },
+  section:      { paddingHorizontal: 20, paddingTop: 4 },
+  sectionTitle: { fontSize: 13, fontWeight: '700', color: '#64748B', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 },
+  row:          { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 14 },
+  iconWrap:     { width: 34, height: 34, borderRadius: 10, backgroundColor: '#EEF4FF', alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  rowLabel:     { fontSize: 11, color: '#94A3B8', fontWeight: '600', marginBottom: 2 },
+  rowValue:     { fontSize: 14, color: '#111827', fontWeight: '600' },
+  footer:       { paddingHorizontal: 20, paddingTop: 14, borderTopWidth: 1, borderTopColor: '#F0F4F8' },
+  editBtn:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: BLUE, borderRadius: 14, paddingVertical: 14 },
+  editBtnText:  { color: '#fff', fontWeight: '800', fontSize: 15 },
 });
 
 // ── Edit Modal Styles ─────────────────────────────────────────────────────────

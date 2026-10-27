@@ -13,7 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import Toast from 'react-native-toast-message';
 import axiosInstance from '../../api/axiosInstance';
 import * as Speech from 'expo-speech';
@@ -434,8 +434,27 @@ export default function AgentScreen() {
   const [liveText,  setLiveText]  = useState('');
   const [isMuted,   setIsMuted]   = useState(false);
   const [showMore,  setShowMore]  = useState(false);
+  const [propReqCount, setPropReqCount] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
+
+  // ── Fetch pending property requests count ─────────────────────────────────
+  useFocusEffect(
+    useCallback(() => {
+      axiosInstance.get('/property-requests?status=pending')
+        .then((res) => {
+          const payload = res.data;
+          const rows = Array.isArray(payload)
+            ? payload
+            : (payload?.data ?? payload?.requests ?? payload?.items ?? []);
+          const pending = Array.isArray(rows)
+            ? rows.filter((r: any) => String(r.status ?? '').toLowerCase() === 'pending').length
+            : 0;
+          setPropReqCount(pending);
+        })
+        .catch(() => setPropReqCount(0));
+    }, [])
+  );
 
   // ── Speech events ─────────────────────────────────────────────────────────
   useSpeechRecognitionEvent('result', (event) => {
@@ -560,6 +579,15 @@ export default function AgentScreen() {
           </View>
           {/* Actions */}
           <View style={s.hActions}>
+            {/* Property Requests bell */}
+            <TouchableOpacity style={s.hBtn} onPress={() => navigation.navigate('PropertyRequests')}>
+              <Ionicons name="clipboard-outline" size={20} color="#fff" />
+              {propReqCount > 0 && (
+                <View style={s.badge}>
+                  <Text style={s.badgeText}>{propReqCount > 99 ? '99+' : propReqCount}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
             <TouchableOpacity style={s.hBtn} onPress={() => {
               setIsMuted(m => { const n = !m; if (n) Speech.stop(); Toast.show({ type: 'info', text1: n ? '🔇 Muted' : '🔊 Unmuted', position: 'top' }); return n; });
             }}>
@@ -657,7 +685,9 @@ const s = StyleSheet.create({
   sDot:       { width: 6, height: 6, borderRadius: 3 },
   sText:      { fontSize: 10, color: 'rgba(255,255,255,0.8)', flex: 1 },
   hActions:   { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  hBtn:       { padding: 7 },
+  hBtn:       { padding: 7, position: 'relative' },
+  badge:      { position: 'absolute', top: 3, right: 3, backgroundColor: '#EF4444', borderRadius: 9, minWidth: 16, height: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3, borderWidth: 1.5, borderColor: C.gradA },
+  badgeText:  { color: '#fff', fontSize: 9, fontWeight: '800', lineHeight: 12 },
   stopBtn:    { backgroundColor: 'rgba(239,68,68,0.25)', borderRadius: 16, paddingHorizontal: 7 },
   hero:       { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingBottom: 16, backgroundColor: C.chatBg },
   heroTitle:  { fontSize: 21, fontWeight: '800', color: C.text, marginTop: 20, letterSpacing: 0.2 },

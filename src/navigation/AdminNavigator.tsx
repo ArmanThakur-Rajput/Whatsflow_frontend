@@ -144,6 +144,7 @@ export default function AdminNavigator() {
       <Stack.Screen name="Notifications" component={NotificationsScreen} />
       <Stack.Screen name="SendNotification" component={SendNotificationScreen} />
       <Stack.Screen name="AdminVisitors" component={AdminVisitorsScreen} />
+      <Stack.Screen name="AdminEmployees" component={AdminEmployeesScreen} />
       <Stack.Screen name="PropertyRequests" component={PropertyRequestsScreen} />
       <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
       <Stack.Screen name="About" component={AboutScreen} />

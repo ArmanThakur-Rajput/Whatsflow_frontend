@@ -1,11 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  Image, ActivityIndicator, Dimensions, FlatList, Alert, Modal, Linking, Share, Platform,
+  Image, ActivityIndicator, Dimensions, FlatList, Alert, Modal, Linking, Share, Platform, NativeScrollEvent, NativeSyntheticEvent, Vibration,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
+import { useCallback } from 'react';
 import { usePropertyStore, Property } from '../../../store/propertyStore';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
@@ -53,32 +54,94 @@ export default function PropertyDetailScreen() {
 
   const [photoViewerVisible, setPhotoViewerVisible] = useState(false);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
   const photos = (property?.photos || []).filter(Boolean);
 
-  const handleWhatsApp = async () => {
-    if (!property) return;
-    const lines = [
-      'KIN PROPERTY MANAGEMENT',
-      'Your Property, Our Trust',
-      '',
-      `Property: ${property.projectName || ''}`,
-      `Type: ${property.propertyType || ''}`,
-      `Location: ${property.location || ''}`,
-      `Price: ${property.price || ''}`,
-    ];
-    if (property.floor) lines.push(`Floor: ${property.floor}`);
-    if (property.carpetArea) lines.push(`Carpet Area: ${property.carpetArea}`);
-    if (property.buildupArea) lines.push(`Buildup Area: ${property.buildupArea}`);
-    if (property.sanction) lines.push(`Sanction: ${property.sanction}`);
-    if (property.parking) lines.push(`Parking: ${property.parking}`);
-    if (property.water) lines.push(`Water: ${property.water}`);
-    if (property.gmapsLink) lines.push(`Map: ${property.gmapsLink}`);
-    const message = lines.join('\\n');
+  // ── WhatsApp helpers ────────────────────────────────────────────────────────
+  const { createShareLink } = usePropertyStore();
+  const [generatingLink, setGeneratingLink] = React.useState(false);
+
+  const openWhatsApp = async (message: string) => {
+    const url = `whatsapp://send?text=${encodeURIComponent(message)}`;
     try {
-      await Linking.openURL(`https://wa.me/?text=${encodeURIComponent(message)}`);
-    } catch {
-      await Share.share({ message });
-    }
+      const canOpen = await Linking.canOpenURL(url);
+      if (canOpen) await Linking.openURL(url);
+      else await Linking.openURL(`https://wa.me/?text=${encodeURIComponent(message)}`);
+    } catch { await Share.share({ message }); }
+  };
+
+  // Build the full WhatsApp message with all details
+  function buildFullWhatsAppText(p: any, extraLine?: string): string {
+    const isRent = p.listingType === 'Rent';
+    const lines: string[] = [
+      '*KIN PROPERTY MANAGEMENT*',
+      '_Your Property, Our Trust_',
+      '',
+      `🏠 *${p.projectName}*`,
+      `📍 ${p.location}`,
+      `🏷️ ${p.propertyType}${p.flatConfig ? ` | ${p.flatConfig}` : ''}`,
+      `${isRent ? '🏘️ For Rent' : '💼 For Sale'} | ${p.listingType || 'Sale'}`,
+    ];
+    if (isRent && p.monthlyRent) lines.push(`💰 Rent: ₹${Number(String(p.monthlyRent).replace(/,/g,'')).toLocaleString('en-IN')}/mo`);
+    else lines.push(`💰 Price: ${formatPrice(p.price)}`);
+    if (isRent && p.securityDeposit) lines.push(`🔐 Deposit: ₹${Number(String(p.securityDeposit).replace(/,/g,'')).toLocaleString('en-IN')}`);
+    if (p.maintenance) lines.push(`🔧 Maintenance: ₹${p.maintenance}/mo`);
+    lines.push('');
+    if (p.floor) lines.push(`🏢 Floor: ${p.floor}${p.totalFloors ? ` / ${p.totalFloors}` : ''}`);
+    if (p.carpetArea) lines.push(`📐 Carpet: ${p.carpetArea}`);
+    if (p.buildupArea) lines.push(`📏 Buildup: ${p.buildupArea}`);
+    if (p.furnishing) lines.push(`🛋️ ${p.furnishing}`);
+    if (p.parking) lines.push(`🚗 Parking: ${p.parking}`);
+    if (p.sanction) lines.push(`✅ Sanction: ${p.sanction}`);
+    if (p.possession) lines.push(`${p.possession === 'Ready to Move' ? '✅' : '🏗️'} ${p.possession}${p.possessionDate ? ` (${p.possessionDate})` : ''}`);
+    if (p.propertyAge) lines.push(`📅 Age: ${p.propertyAge}`);
+    if (p.facing) lines.push(`🧭 Facing: ${p.facing}`);
+    if (p.lift) lines.push(`🛗 Lift: ${p.lift}`);
+    if (p.nearbyLocalities) lines.push(`🗺️ Near: ${p.nearbyLocalities}`);
+    if (p.amenities?.length) lines.push(`✨ Amenities: ${p.amenities.slice(0,6).join(', ')}${p.amenities.length > 6 ? ` +${p.amenities.length - 6} more` : ''}`);
+    if (p.documents?.length) lines.push(`📄 Docs: ${p.documents.join(', ')}`);
+    lines.push('');
+    if (p.gmapsLink) lines.push(`📌 Map: ${p.gmapsLink}`);
+    if (extraLine) { lines.push(''); lines.push(extraLine); }
+    lines.push('');
+    lines.push('_Contact us for more details & site visit._');
+    return lines.join('\n');
+  }
+
+  // Button 1: Full details text on WhatsApp
+  const handleWhatsAppDetailed = async () => {
+    if (!property) return;
+    await openWhatsApp(buildFullWhatsAppText(property));
+  };
+
+  // Button 2: Short intro + deployed link (24 hrs)
+  const handleWhatsAppLink = async () => {
+    if (!property) return;
+    setGeneratingLink(true);
+    try {
+      const { url } = await createShareLink(property._id);
+      const p = property;
+      const isRent = p.listingType === 'Rent';
+      const lines = [
+        '*KIN PROPERTY MANAGEMENT*',
+        '_Your Property, Our Trust_',
+        '',
+        `🏠 *${p.projectName}*`,
+        `📍 ${p.location}`,
+        `🏷️ ${p.propertyType}${p.flatConfig ? ` | ${p.flatConfig}` : ''}`,
+        `${isRent ? '🏘️ For Rent' : '💼 For Sale'}`,
+        p.monthlyRent ? `💰 ₹${Number(String(p.monthlyRent).replace(/,/g,'')).toLocaleString('en-IN')}/mo` : `💰 ${formatPrice(p.price)}`,
+        '',
+        '👇 *View full property details (photos + all info):*',
+        url,
+        '',
+        '_Link valid for 24 hours_',
+        '_Contact us for site visit_',
+      ];
+      await openWhatsApp(lines.join('\n'));
+    } catch (e: any) {
+      Alert.alert('Error', e?.response?.data?.message || e.message || 'Could not generate link');
+    } finally { setGeneratingLink(false); }
   };
 
   const downloadOne = async (uri: string, index: number) => {
@@ -114,12 +177,28 @@ export default function PropertyDetailScreen() {
     }
   };
 
-  useEffect(() => {
-    getPropertyById(propertyId)
-      .then(setProperty)
-      .catch(() => navigation.goBack())
-      .finally(() => setLoading(false));
-  }, []);
+  // Refetch whenever this screen becomes active again (e.g. after photo upload).
+  // Keep the currently displayed property visible during background refreshes.
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true;
+
+      getPropertyById(propertyId)
+        .then((freshProperty) => {
+          if (isActive && freshProperty) setProperty(freshProperty);
+        })
+        .catch(() => {
+          // Keep the current details visible if a background refresh fails.
+        })
+        .finally(() => {
+          if (isActive) setLoading(false);
+        });
+
+      return () => {
+        isActive = false;
+      };
+    }, [propertyId, getPropertyById])
+  );
 
   if (loading) {
     return (
@@ -135,73 +214,156 @@ export default function PropertyDetailScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle} numberOfLines={1}>{property.projectName}</Text>
-        <View style={{ width: 36 }} />
-      </View>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} nestedScrollEnabled={false}>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Photos */}
-        {(property.photos?.length ?? 0) > 0 && (
-          <FlatList
-            data={property.photos || []}
-            horizontal
-            pagingEnabled
-            keyExtractor={(u) => u}
-            showsHorizontalScrollIndicator={false}
-            style={styles.photoStrip}
-            renderItem={({ item, index }) => (
-              <TouchableOpacity activeOpacity={0.9} onPress={() => { setActivePhotoIndex(index); setPhotoViewerVisible(true); }}>
-                <Image source={{ uri: item }} resizeMode="cover" style={{ width, height: 260, backgroundColor: '#E8EEF3' }} />
-              </TouchableOpacity>
-            )}
-          />
-        )}
+        {/* ── Hero Image Carousel with overlaid back button ── */}
+        <View style={styles.heroContainer}>
+          {(property.photos?.length ?? 0) > 0 ? (
+            <>
+              <ScrollView
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                scrollEventThrottle={16}
+                onMomentumScrollEnd={(e: NativeSyntheticEvent<NativeScrollEvent>) => {
+                  const index = Math.round(e.nativeEvent.contentOffset.x / width);
+                  setCurrentPhotoIndex(index);
+                  setActivePhotoIndex(index);
+                }}
+              >
+                {(property.photos || []).map((uri, index) => (
+                  <TouchableOpacity
+                    key={uri}
+                    activeOpacity={0.92}
+                    onPress={() => { setActivePhotoIndex(index); setPhotoViewerVisible(true); }}
+                  >
+                    <Image
+                      source={{ uri }}
+                      style={styles.heroImage}
+                      resizeMode="cover"
+                    />
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+              {/* Dot indicators */}
+              {(property.photos?.length ?? 0) > 1 && (
+                <View style={styles.dotRow}>
+                  {(property.photos || []).map((_, i) => (
+                    <View key={i} style={[styles.dot, i === currentPhotoIndex && styles.dotActive]} />
+                  ))}
+                </View>
+              )}
+              {/* Photo count badge */}
+              <View style={styles.photoCountBadge}>
+                <Ionicons name="images-outline" size={12} color="#fff" />
+                <Text style={styles.photoCountText}>{currentPhotoIndex + 1}/{property.photos?.length}</Text>
+              </View>
+            </>
+          ) : (
+            <View style={styles.heroPlaceholder}>
+              <Ionicons name="business-outline" size={52} color="#94A3B8" />
+              <Text style={styles.heroPlaceholderText}>No Photos</Text>
+            </View>
+          )}
 
-        {/* ── All detail content — padded ── */}
-        <View style={styles.detailContent}>
+          {/* Overlaid back button */}
+          <TouchableOpacity style={styles.floatingBack} onPress={() => navigation.goBack()}>
+            <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
+          </TouchableOpacity>
 
-        {/* Status + Title */}
-        <View style={styles.card}>
-          <View style={[styles.statusBadge, { backgroundColor: statusColor + '18' }]}>
-            <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-            <Text style={[styles.statusText, { color: statusColor }]}>
+          {/* Status badge overlaid on image */}
+          <View style={[styles.floatingStatus, { backgroundColor: statusColor }]}>
+            <View style={styles.statusDot} />
+            <Text style={styles.floatingStatusText}>
               {property.status === 'available' ? 'Available' : property.status === 'sold' ? 'Sold' : 'Rented'}
             </Text>
           </View>
-          <Text style={styles.name}>{property.projectName}</Text>
-          <Text style={styles.sub}>{property.propertyType} · {property.intent === 'buy' ? 'For Sale' : 'For Rent'}</Text>
-          {property.price ? <Text style={styles.price}>₹ {formatPrice(property.price)}</Text> : null}
         </View>
 
-        {/* Property Details — show every saved field from Add/Edit Property */}
+        {/* ── Detail Content ── */}
+        <View style={styles.detailContent}>
+
+        {/* Title + Price card */}
+        <View style={styles.titleCard}>
+          <View style={styles.titleRow}>
+            <Text style={styles.name} numberOfLines={2}>{property.projectName}</Text>
+          </View>
+          <Text style={styles.sub}>{property.propertyType}{property.intent ? ` · ${property.intent === 'buy' ? 'For Sale' : 'For Rent'}` : ''}</Text>
+          {property.price ? (
+            <View style={styles.priceRow}>
+              <Text style={styles.priceSymbol}>₹</Text>
+              <Text style={styles.price}>{formatPrice(property.price)}</Text>
+            </View>
+          ) : null}
+        </View>
+
+        {/* Property Details — all fields */}
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Listing Info</Text>
+          {(property as any).listingType && <InfoRow icon="pricetag-outline" label="Listing Type" value={(property as any).listingType} />}
+          <InfoRow icon="location-outline" label="Location" value={property.location || '—'} />
+          {(property as any).nearbyLocalities && <InfoRow icon="map-outline" label="Nearby Localities" value={(property as any).nearbyLocalities} />}
+          {property.address && <InfoRow icon="map-outline" label="Address" value={property.address} />}
+        </View>
+
+        {/* Price & Rent */}
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Price Details</Text>
+          {(property as any).listingType === 'Rent' ? (
+            <>
+              {(property as any).monthlyRent && <InfoRow icon="cash-outline" label="Monthly Rent" value={`₹${Number(String((property as any).monthlyRent).replace(/,/g,'')).toLocaleString('en-IN')}/mo`} />}
+              {(property as any).securityDeposit && <InfoRow icon="shield-checkmark-outline" label="Security Deposit" value={`₹${Number(String((property as any).securityDeposit).replace(/,/g,'')).toLocaleString('en-IN')}`} />}
+            </>
+          ) : (
+            <InfoRow icon="cash-outline" label="Sale Price" value={formatPrice(property.price)} />
+          )}
+          {(property as any).maintenance && <InfoRow icon="construct-outline" label="Maintenance" value={`₹${(property as any).maintenance}/mo`} />}
+        </View>
+
+        {/* Possession */}
+        {((property as any).possession || (property as any).propertyAge) && (
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Possession & Age</Text>
+            {(property as any).possession && <InfoRow icon="home-outline" label="Possession" value={(property as any).possession} />}
+            {(property as any).possessionDate && <InfoRow icon="calendar-outline" label="Expected Date" value={(property as any).possessionDate} />}
+            {(property as any).propertyAge && <InfoRow icon="time-outline" label="Property Age" value={(property as any).propertyAge} />}
+          </View>
+        )}
+
+        {/* Property Specs */}
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Property Details</Text>
-          <InfoRow icon="location-outline" label="Location" value={property.location || '—'} />
-          {property.address && <InfoRow icon="map-outline" label="Address" value={property.address} />}
           {property.floor && <InfoRow icon="layers-outline" label="Floor" value={property.floor === 'Ground' ? 'Ground Floor' : `${property.floor}${/^\d+$/.test(property.floor) ? (Number(property.floor) % 100 >= 11 && Number(property.floor) % 100 <= 13 ? 'th' : ({1:'st',2:'nd',3:'rd'} as Record<number,string>)[Number(property.floor) % 10] || 'th') : ''} Floor`} />}
+          {(property as any).totalFloors && <InfoRow icon="business-outline" label="Total Floors" value={(property as any).totalFloors} />}
           {property.flatConfig && <InfoRow icon="home-outline" label="Configuration" value={property.flatConfig} />}
           {property.carpetArea && <InfoRow icon="expand-outline" label="Carpet Area" value={`${property.carpetArea}${/sq\.?\s*ft|sqft/i.test(property.carpetArea) ? '' : ' sqft'}`} />}
           {property.buildupArea && <InfoRow icon="grid-outline" label="Buildup Area" value={`${property.buildupArea}${/sq\.?\s*ft|sqft/i.test(property.buildupArea) ? '' : ' sqft'}`} />}
           {property.plotArea && <InfoRow icon="map-outline" label="Plot Area" value={property.plotArea} />}
           {property.buildingArea && <InfoRow icon="business-outline" label="Building Area" value={property.buildingArea} />}
-          {property.flatsOnFloor && <InfoRow icon="business-outline" label="Flats on Same Floor" value={property.flatsOnFloor} />}
+          {property.flatsOnFloor && <InfoRow icon="apps-outline" label="Flats on Floor" value={property.flatsOnFloor} />}
           {property.wings && <InfoRow icon="git-branch-outline" label="Wings" value={property.wings} />}
           {(property as any).furnishing && <InfoRow icon="bed-outline" label="Furnishing" value={(property as any).furnishing} />}
           {property.facing && <InfoRow icon="compass-outline" label="Facing" value={property.facing} />}
           {property.sanction && <InfoRow icon="document-attach-outline" label="Sanction" value={property.sanction} />}
           {property.parking && <InfoRow icon="car-outline" label="Parking" value={property.parking} />}
           {property.water && <InfoRow icon="water-outline" label="Water Source" value={property.water} />}
-          {property.lift && <InfoRow icon="business-outline" label="Lift" value={property.lift} />}
+          {property.lift && <InfoRow icon="trending-up-outline" label="Lift" value={property.lift} />}
           {property.amenities?.length ? (
             <InfoRow icon="checkmark-circle-outline" label="Amenities" value={property.amenities.join(', ')} />
           ) : null}
           {property.gmapsLink && <InfoRow icon="navigate-outline" label="Google Maps Link" value={property.gmapsLink} />}
           {property.notes && <InfoRow icon="document-text-outline" label="Notes" value={property.notes} />}
         </View>
+
+        {/* Documents */}
+        {(property as any).documents?.length ? (
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Documents Available</Text>
+            {(property as any).documents.map((doc: string) => (
+              <InfoRow key={doc} icon="document-outline" label="" value={doc} />
+            ))}
+          </View>
+        ) : null}
 
         {/* Contact Details */}
         {(property.ownerName || property.ownerPhone || property.tenantPhone) && (
@@ -213,18 +375,25 @@ export default function PropertyDetailScreen() {
           </View>
         )}
 
-        {/* Property detail actions: WhatsApp and Photos only */}
+        {/* Action Buttons */}
         <View style={styles.actionsCard}>
-          <TouchableOpacity style={styles.actionBtn} onPress={handleWhatsApp}>
-            <Ionicons name="logo-whatsapp" size={20} color="#25D366" />
-            <Text style={[styles.actionText, { color: '#25D366' }]}>WhatsApp Send</Text>
+          {/* Button 1: Full details text */}
+          <TouchableOpacity style={[styles.actionBtn, styles.whatsappBtn]} onPress={handleWhatsAppDetailed}>
+            <Ionicons name="logo-whatsapp" size={20} color="#fff" />
+            <Text style={styles.actionBtnText}>WhatsApp Text</Text>
+          </TouchableOpacity>
+          {/* Button 2: Share link (24hr) */}
+          <TouchableOpacity style={[styles.actionBtn, styles.whatsappBtnLink]} onPress={handleWhatsAppLink} disabled={generatingLink}>
+            {generatingLink
+              ? <ActivityIndicator size="small" color="#fff" />
+              : <><Ionicons name="link-outline" size={18} color="#fff" /><Text style={styles.actionBtnText}>Share Link</Text></>}
           </TouchableOpacity>
           <TouchableOpacity
-            style={styles.actionBtn}
+            style={[styles.actionBtn, styles.photosBtn]}
             onPress={() => navigation.navigate('UploadPropertyPhotos', { propertyId: property._id, isEdit: true })}
           >
             <Ionicons name="images-outline" size={20} color={colors.primary} />
-            <Text style={[styles.actionText, { color: colors.primary }]}>Photos</Text>
+            <Text style={[styles.actionBtnText, { color: colors.primary }]}>Manage Photos</Text>
           </TouchableOpacity>
         </View>
 
@@ -290,65 +459,92 @@ export default function PropertyDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: spacing.base, paddingVertical: spacing.md,
-    backgroundColor: colors.white, borderBottomWidth: 1, borderBottomColor: colors.border,
+  container: { flex: 1, backgroundColor: '#F4F6FB' },
+  content: { paddingBottom: 48 },
+
+  // ── Hero ──
+  heroContainer: { width, height: 300, backgroundColor: '#E2E8F0', position: 'relative', overflow: 'hidden' },
+  heroImage: { width, height: 300, backgroundColor: '#E2E8F0' },
+  heroPlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 8 },
+  heroPlaceholderText: { fontSize: typography.sm, color: '#94A3B8' },
+
+  floatingBack: {
+    position: 'absolute', top: 14, left: 14,
+    width: 38, height: 38, borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    justifyContent: 'center', alignItems: 'center',
+    elevation: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4,
   },
-  backBtn: {
-    width: 36, height: 36, borderRadius: 10,
-    backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center',
+  floatingStatus: {
+    position: 'absolute', bottom: 14, left: 14,
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+    paddingHorizontal: 12, paddingVertical: 5, borderRadius: 20,
   },
-  headerTitle: { flex: 1, fontSize: typography.lg, fontWeight: typography.bold, color: colors.textPrimary, textAlign: 'center' },
-  headerActions: { flexDirection: 'row', gap: spacing.xs },
-  editBtn: {
-    width: 36, height: 36, borderRadius: 10,
-    backgroundColor: colors.primaryLight, justifyContent: 'center', alignItems: 'center',
+  statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.7)' },
+  floatingStatusText: { fontSize: typography.xs, fontWeight: typography.bold, color: '#fff', letterSpacing: 0.3 },
+
+  dotRow: {
+    position: 'absolute', bottom: 14, alignSelf: 'center',
+    flexDirection: 'row', gap: 5, left: 0, right: 0, justifyContent: 'center',
   },
-  deleteBtn: {
-    width: 36, height: 36, borderRadius: 10,
-    backgroundColor: colors.error + '18', justifyContent: 'center', alignItems: 'center',
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.5)' },
+  dotActive: { width: 18, backgroundColor: '#fff' },
+  photoCountBadge: {
+    position: 'absolute', top: 14, right: 14,
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 12,
+    paddingHorizontal: 10, paddingVertical: 4,
   },
-  content: { gap: spacing.md, paddingBottom: spacing.xl },
-  photoStrip: { marginBottom: 4, marginHorizontal: -spacing.base },
-  detailContent: { paddingHorizontal: spacing.base },
+  photoCountText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+
+  // ── Content ──
+  detailContent: { paddingHorizontal: spacing.base, paddingTop: spacing.base },
+
+  // Title card
+  titleCard: {
+    backgroundColor: colors.white, borderRadius: 20, padding: spacing.base,
+    gap: 6, marginBottom: spacing.md,
+    elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 6,
+  },
+  titleRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
+  name: { fontSize: typography.xl, fontWeight: '800', color: colors.textPrimary, flex: 1, lineHeight: 26 },
+  sub: { fontSize: typography.sm, color: colors.textSecondary, marginTop: 2 },
+  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4, marginTop: 4 },
+  priceSymbol: { fontSize: typography.lg, fontWeight: '700', color: colors.primary },
+  price: { fontSize: 26, fontWeight: '800', color: colors.primary, letterSpacing: -0.5 },
+
+  // Detail card
   card: {
-    backgroundColor: colors.white, borderRadius: 16, padding: spacing.base, gap: spacing.sm,
-    elevation: 1, shadowColor: colors.shadow,
-    shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 3,
+    backgroundColor: colors.white, borderRadius: 20, padding: spacing.base, gap: spacing.sm,
+    marginBottom: spacing.md,
+    elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 6,
   },
-  statusBadge: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    alignSelf: 'flex-start', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4,
-  },
-  statusDot: { width: 7, height: 7, borderRadius: 4 },
-  statusText: { fontSize: typography.xs, fontWeight: typography.bold },
-  name: { fontSize: typography.xl, fontWeight: typography.bold, color: colors.textPrimary },
-  sub: { fontSize: typography.sm, color: colors.textSecondary },
-  price: { fontSize: typography.xxl, fontWeight: typography.bold, color: colors.primary },
-  sectionTitle: { fontSize: typography.md, fontWeight: typography.bold, color: colors.textPrimary, marginBottom: 4 },
-  infoRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  sectionTitle: { fontSize: typography.base, fontWeight: '700', color: colors.textPrimary, marginBottom: 4 },
+  infoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 2 },
   infoIcon: {
-    width: 32, height: 32, borderRadius: 8,
+    width: 34, height: 34, borderRadius: 10,
     backgroundColor: colors.primaryLight, justifyContent: 'center', alignItems: 'center',
-    marginTop: 2,
   },
-  infoLabel: { fontSize: typography.xs, color: colors.textSecondary, marginBottom: 1 },
-  infoValue: { fontSize: typography.base, color: colors.textPrimary },
+  infoLabel: { fontSize: 11, color: colors.textSecondary, marginBottom: 1 },
+  infoValue: { fontSize: typography.sm, fontWeight: '600', color: colors.textPrimary },
+
+  // Actions
   actionsCard: {
-    backgroundColor: colors.white, borderRadius: 16, padding: spacing.md,
     flexDirection: 'row', gap: spacing.sm,
-    elevation: 1, shadowColor: colors.shadow,
-    shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 3,
+    paddingHorizontal: spacing.base, marginTop: spacing.xs,
   },
   actionBtn: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: spacing.xs, paddingVertical: spacing.md,
-    backgroundColor: colors.background, borderRadius: 12,
+    gap: spacing.xs, paddingVertical: 14, borderRadius: 16,
+    elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 4,
   },
-  actionText: { fontSize: typography.sm, fontWeight: typography.bold },
-  viewerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.94)', justifyContent: 'space-between', paddingTop: 28, paddingBottom: 28 },
+  whatsappBtn: { backgroundColor: '#25D366' },
+  whatsappBtnLink: { backgroundColor: '#0284C7' },
+  photosBtn: { backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.primary },
+  actionBtnText: { fontSize: typography.sm, fontWeight: '700', color: '#fff' },
+
+  // Viewer
+  viewerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', justifyContent: 'space-between', paddingTop: 28, paddingBottom: 28 },
   viewerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
   viewerCount: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   viewerClose: { padding: 8 },
@@ -356,6 +552,6 @@ const styles = StyleSheet.create({
   viewerArrow: { width: 42, alignItems: 'center', justifyContent: 'center', paddingVertical: 16 },
   viewerImage: { flex: 1, height: '82%' as any },
   viewerButtons: { flexDirection: 'row', gap: 10, paddingHorizontal: 14 },
-  viewerButton: { flex: 1, minHeight: 48, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, borderRadius: 12, backgroundColor: colors.primary },
+  viewerButton: { flex: 1, minHeight: 48, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, borderRadius: 14, backgroundColor: colors.primary },
   viewerButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
 });

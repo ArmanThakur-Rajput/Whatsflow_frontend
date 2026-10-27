@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import axiosInstance from '../api/axiosInstance';
+import { cacheProperties, getCachedProperties, getCachedProperty } from '../offline/offlineRepository';
 
 export interface Property {
   _id: string;
@@ -19,6 +20,7 @@ export interface Property {
   intent?: 'rent' | 'buy';
   flatConfig?: string;
   buildingArea?: string;
+  totalFloors?: string;
   flatsOnFloor?: string;
   lift?: 'Yes' | 'No' | '';
   wings?: string;
@@ -26,12 +28,25 @@ export interface Property {
   amenities?: string[];
   plotArea?: string;
   address?: string;
+  furnishing?: 'Unfurnished' | 'Semi-Furnished' | 'Full Furnished' | '';
   notes?: string;
   ownerName?: string;
   ownerPhone?: string;
   tenantPhone?: string;
   gmapsLink?: string;
   photos?: string[];
+  // new fields
+  listingType?: 'Sale' | 'Rent';
+  nearbyLocalities?: string;
+  monthlyRent?: string;
+  securityDeposit?: string;
+  propertyAge?: string;
+  possession?: 'Ready to Move' | 'Under Construction' | '';
+  possessionDate?: string;
+  documents?: string[];
+  maintenance?: string;
+  shareToken?: string;
+  shareTokenExpiry?: string;
   status: 'available' | 'sold' | 'rented';
   createdAt?: string;
 }
@@ -58,6 +73,7 @@ interface PropertyStore {
   deletePhoto: (id: string, url: string) => Promise<void>;
   getPropertyById: (id: string) => Promise<Property>;
   exportCSV: (filters?: Record<string, string>) => Promise<string>;
+  createShareLink: (id: string) => Promise<{ url: string; expiresAt: string }>;
 }
 
 export const usePropertyStore = create<PropertyStore>((set, get) => ({
@@ -67,13 +83,29 @@ export const usePropertyStore = create<PropertyStore>((set, get) => ({
   error: null,
 
   fetchProperties: async (filters = {}) => {
+    // Show the last locally cached list immediately on native devices.
+    // Server results remain authoritative when the network is available.
+    try {
+      const cached = await getCachedProperties();
+      if (cached.length && Object.keys(filters).length === 0) {
+        set({ properties: cached, isLoading: false });
+      }
+    } catch (cacheError) {
+      console.warn('Property cache read failed:', cacheError);
+    }
     set({ isLoading: true });
     try {
       const params = new URLSearchParams(filters as any);
       const res = await axiosInstance.get(`/property-crm/properties?${params.toString()}`);
-      set({ properties: res.data.properties || [], isLoading: false });
+      const properties = res.data.properties || [];
+      set({ properties, isLoading: false, error: null });
+      if (Object.keys(filters).length === 0) {
+        await cacheProperties(properties);
+      }
     } catch (err: any) {
-      set({ error: err.message, isLoading: false });
+      // Preserve cached properties when offline instead of replacing the screen with an empty list.
+      const cached = await getCachedProperties().catch(() => []);
+      set({ error: err.message, isLoading: false, ...(cached.length && Object.keys(filters).length === 0 ? { properties: cached } : {}) });
     }
   },
 
@@ -152,8 +184,21 @@ export const usePropertyStore = create<PropertyStore>((set, get) => ({
     const found = get().properties.find((p) => p._id === id);
     if (found) return found;
     // Fallback: fetch from server
+    try {
+      const cached = await getCachedProperty(id);
+      if (cached) return cached;
+    } catch (cacheError) {
+      console.warn('Cached property read failed:', cacheError);
+    }
     const res = await axiosInstance.get(`/property-crm/properties/${id}`);
-    return res.data.property || res.data;
+    const property = res.data.property || res.data;
+    await cacheProperties([property]);
+    return property;
+  },
+
+  createShareLink: async (id: string) => {
+    const res = await axiosInstance.post(`/property-crm/properties/${id}/share-link`);
+    return res.data as { url: string; expiresAt: string };
   },
 
   exportCSV: async (filters = {}) => {

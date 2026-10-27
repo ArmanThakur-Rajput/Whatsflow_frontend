@@ -14,6 +14,7 @@ import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import axiosInstance from '../../api/axiosInstance';
 
 const StatCard = ({
   icon, label, value, bgColor, iconColor, onPress, suffix, subLabel, fullWidth,
@@ -59,6 +60,7 @@ export default function AdminDashboardScreen() {
   } = useAdminStore();
   const { stats: propertyStats, fetchStats: fetchPropertyStats } = usePropertyStore();
   const [refreshing, setRefreshing] = React.useState(false);
+  const [propertyReqCount, setPropertyReqCount] = React.useState(0);
   const [selectedBar, setSelectedBar] = React.useState<{ label: string; value: number } | null>(null);
   const [selectedPoint, setSelectedPoint] = React.useState<{ label: string; value: number } | null>(null);
 
@@ -67,6 +69,16 @@ export default function AdminDashboardScreen() {
   // into a sparse, hard-to-read chart.
   const CHART_WIDTH = Math.min(width, 480) - spacing.base * 2 - 32;
 
+  const fetchPropReqCount = React.useCallback(() => {
+    axiosInstance.get('/property-requests?status=pending')
+      .then((res) => {
+        const payload = res.data;
+        const rows = Array.isArray(payload) ? payload : (payload?.data ?? payload?.requests ?? payload?.items ?? []);
+        setPropertyReqCount(Array.isArray(rows) ? rows.filter((r: any) => String(r.status ?? '').toLowerCase() === 'pending').length : 0);
+      })
+      .catch(() => setPropertyReqCount(0));
+  }, []);
+
   useFocusEffect(
     React.useCallback(() => {
       fetchAdminStats();
@@ -74,12 +86,14 @@ export default function AdminDashboardScreen() {
       fetchPerformanceDashboard();
       fetchMonthlyTrend();
       fetchPropertyStats();
-    }, [])
+      fetchPropReqCount();
+    }, [fetchPropReqCount])
   );
 
   const onRefresh = async () => {
     setRefreshing(true);
     await Promise.all([fetchAdminStats(), fetchEmployees(), fetchPerformanceDashboard(), fetchMonthlyTrend(), fetchPropertyStats()]);
+    fetchPropReqCount();
     setRefreshing(false);
   };
 
@@ -165,36 +179,60 @@ export default function AdminDashboardScreen() {
           <Ionicons name="chevron-forward" size={20} color={colors.primaryDark} />
         </TouchableOpacity>
 
-        {/* Stats rows */}
+        {/* Stats Grid — 2 columns × 3 rows = 6 cards */}
+        {/* Row 1 */}
         <View style={styles.statsRow}>
           <StatCard icon="today" label="Today Leads" value={stats.todayLeads} bgColor="#FEF9E7" iconColor="#F59E0B" />
           <StatCard icon="person-circle" label="Active Employees" value={stats.activeEmployees} bgColor="#EEF2FF" iconColor="#6366F1" />
         </View>
 
-        {/* Total Leads by Status row */}
+        {/* Row 2 */}
         <View style={styles.statsRow}>
           <StatCard icon="layers" label="Total Leads" value={stats.totalLeads || 0} bgColor="#FEF2F2" iconColor="#EF4444" />
           <StatCard icon="business" label="Total Properties" value={propertyStats.total || 0} bgColor="#FFFBEB" iconColor="#F59E0B" />
         </View>
+
+        {/* Row 3 */}
         <View style={styles.statsRow}>
-          <StatCard icon="people" label="Upcoming Visitors" value={stats.upcomingVisitors || 0} bgColor="#EFF6FF" iconColor="#3B82F6" onPress={() => navigation.navigate('AdminVisitors')} />
-          <StatCard icon="hourglass" label="Pending" value={stats.pendingLeads || 0} bgColor="#FEF3C7" iconColor="#B45309" />
+          <StatCard
+            icon="time"
+            label="Pending Leads"
+            value={stats.pendingLeads || 0}
+            bgColor="#FFF7ED"
+            iconColor="#EA580C"
+            onPress={() => navigation.navigate('AdminLeads', { filterStatus: 'pending' })}
+          />
+          <StatCard
+            icon="document-text"
+            label="Prop. Requests"
+            value={propertyReqCount}
+            bgColor="#F0FDF4"
+            iconColor="#059669"
+            onPress={() => navigation.navigate('PropertyRequests')}
+          />
         </View>
 
-        {/* ── Upcoming Visitors detail card ── */}
+        {/* Upcoming Visitors — navigable button */}
         <TouchableOpacity
-          style={styles.visitorsCard}
+          style={styles.visitorsBtn}
           onPress={() => navigation.navigate('AdminVisitors')}
-          activeOpacity={0.85}
+          activeOpacity={0.82}
         >
-          <View style={styles.visitorsIconWrap}>
-            <Ionicons name="people" size={26} color="#0891B2" />
+          <View style={styles.visitorsBtnLeft}>
+            <View style={styles.visitorsBtnIconWrap}>
+              <Ionicons name="people" size={22} color="#0284C7" />
+            </View>
+            <View>
+              <Text style={styles.visitorsBtnTitle}>Upcoming Visitors</Text>
+              <Text style={styles.visitorsBtnSub}>Scheduled site visits</Text>
+            </View>
           </View>
-          <View style={styles.visitorsTextWrap}>
-            <Text style={styles.visitorsTitle}>Upcoming Visitors</Text>
-            <Text style={styles.visitorsSub}>Today's and upcoming scheduled visitors</Text>
+          <View style={styles.visitorsBtnRight}>
+            <View style={styles.visitorsBadge}>
+              <Text style={styles.visitorsBadgeText}>{stats.upcomingVisitors || 0}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#0284C7" />
           </View>
-          <Ionicons name="chevron-forward" size={20} color="#0891B2" />
         </TouchableOpacity>
 
         {/* ── Bar Chart: Leads by Status ── */}
@@ -415,7 +453,7 @@ const styles = StyleSheet.create({
   subGreeting: { fontSize: typography.sm, color: colors.textSecondary, marginTop: 2 },
   statsRow: {
     flexDirection: 'row', paddingHorizontal: spacing.base,
-    gap: spacing.sm, marginBottom: spacing.lg, marginTop: spacing.xs,
+    gap: spacing.sm, marginBottom: spacing.sm, marginTop: spacing.xs,
   },
   monthlyLeadsCard: {
     flexDirection: 'row', alignItems: 'center',
@@ -514,26 +552,34 @@ const styles = StyleSheet.create({
   quickLabel: { fontSize: 9, color: colors.textSecondary, alignContent: 'center', fontWeight: typography.medium },
   conversionPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
   conversionText: { fontSize: typography.xs, fontWeight: typography.bold },
-  visitorsCard: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: '#ECFEFF',
+  visitorsBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    backgroundColor: '#F0F9FF',
     marginHorizontal: spacing.base,
     marginBottom: spacing.lg,
-    borderRadius: 16, padding: spacing.base,
-    borderWidth: 1.5, borderColor: '#06B6D4',
-    elevation: 2, shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 4,
+    borderRadius: 16, paddingHorizontal: spacing.base, paddingVertical: 14,
+    borderWidth: 1.5, borderColor: '#BAE6FD',
+    elevation: 2, shadowColor: '#0284C7',
+    shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 6,
   },
-  visitorsIconWrap: {
-    width: 48, height: 48, borderRadius: 24,
-    backgroundColor: '#CFFAFE',
-    justifyContent: 'center', alignItems: 'center', marginRight: spacing.md,
+  visitorsBtnLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  visitorsBtnIconWrap: {
+    width: 42, height: 42, borderRadius: 21,
+    backgroundColor: '#E0F2FE',
+    justifyContent: 'center', alignItems: 'center',
   },
-  visitorsTextWrap: { flex: 1 },
-  visitorsTitle: {
-    fontSize: typography.base, fontWeight: typography.bold, color: '#0E7490',
+  visitorsBtnTitle: {
+    fontSize: typography.base, fontWeight: typography.bold, color: '#0C4A6E',
   },
-  visitorsSub: {
-    fontSize: typography.xs, color: '#0891B2', marginTop: 2,
+  visitorsBtnSub: { fontSize: typography.xs, color: '#0284C7', marginTop: 2 },
+  visitorsBtnRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  visitorsBadge: {
+    backgroundColor: '#0284C7', borderRadius: 20,
+    minWidth: 34, height: 28,
+    paddingHorizontal: 10,
+    justifyContent: 'center', alignItems: 'center',
+  },
+  visitorsBadgeText: {
+    color: '#FFFFFF', fontSize: typography.sm, fontWeight: typography.bold,
   },
 });
