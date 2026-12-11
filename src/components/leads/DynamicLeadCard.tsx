@@ -1,7 +1,5 @@
 import React from 'react';
-import {
-  View, Text, StyleSheet, TouchableOpacity, Linking,
-} from 'react-native';
+import { View, Text, StyleSheet, Pressable, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
@@ -9,16 +7,16 @@ import { spacing } from '../../theme/spacing';
 import { Lead } from '../../types/lead.types';
 import { LeadCardField } from '../../store/leadCardSettingsStore';
 
-const STATUS_COLORS: Record<string, string> = {
-  New: '#6B7280',
-  Interested: '#EF4444',
-  Contacted: '#F59E0B',
-  'Not Interested': '#3B82F6',
-  Pending: '#D97706',
-
+// bar = accent stripe, fg/bg = badge. Text colours are darkened so the badge
+// label is readable (>= 4.5:1). The label itself carries the meaning, not just colour.
+const STATUS_STYLE: Record<string, { bar: string; fg: string; bg: string }> = {
+  New:              { bar: '#6B7280', fg: '#374151', bg: '#F3F4F6' },
+  Interested:       { bar: '#EF4444', fg: '#B91C1C', bg: '#FEE2E2' },
+  Contacted:        { bar: '#F59E0B', fg: '#92400E', bg: '#FEF3C7' },
+  'Not Interested': { bar: '#3B82F6', fg: '#1D4ED8', bg: '#DBEAFE' },
+  Pending:          { bar: '#D97706', fg: '#92400E', bg: '#FFEDD5' },
 };
 
-// Icons for each default field
 const FIELD_ICONS: Record<string, string> = {
   phone:          'call-outline',
   secondaryPhone: 'call-outline',
@@ -29,7 +27,10 @@ const FIELD_ICONS: Record<string, string> = {
   campaign:       'megaphone-outline',
 };
 
-// Field value getter from a Lead object
+const ICON_SM = 14;
+const ICON_MD = 20;
+const TARGET = 44; // minimum touch target
+
 function getFieldValue(lead: Lead, key: string): string | null {
   switch (key) {
     case 'phone':          return lead.phone || null;
@@ -37,10 +38,9 @@ function getFieldValue(lead: Lead, key: string): string | null {
     case 'email':          return lead.email || null;
     case 'city':           return lead.city || null;
     case 'source':         return lead.source || null;
-    case 'car':            return lead.car ? `🚗 ${lead.car}` : null;
+    case 'car':            return lead.car ? String(lead.car) : null;
     case 'campaign':       return lead.campaign || null;
     default:
-      // Custom field
       if (lead.customFields && typeof lead.customFields === 'object') {
         const val = (lead.customFields as Record<string, any>)[key];
         return val != null && val !== '' ? String(val) : null;
@@ -49,19 +49,40 @@ function getFieldValue(lead: Lead, key: string): string | null {
   }
 }
 
+const openUrl = (url: string) => { Linking.openURL(url).catch(() => { }); };
+
+// Highlights the search query inside a string
+function Highlight({ text, query, style, numberOfLines }: {
+  text: string; query?: string; style?: any; numberOfLines?: number;
+}) {
+  const q = query?.trim();
+  if (!q || !text) return <Text style={style} numberOfLines={numberOfLines}>{text}</Text>;
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
+  return (
+    <Text style={style} numberOfLines={numberOfLines}>
+      {parts.map((part, i) =>
+        part.toLowerCase() === q.toLowerCase()
+          ? <Text key={i} style={styles.highlight}>{part}</Text>
+          : part
+      )}
+    </Text>
+  );
+}
+
 export interface DynamicLeadCardProps {
   lead: Lead;
   onPress: () => void;
   /** Pass the user's sorted + enabled fields from leadCardSettingsStore */
   cardFields: LeadCardField[];
   onTogglePin?: () => void;
-  /** Show date below source */
+  /** Show date in the bottom row */
   dateLabel?: string;
-  /** Extra action buttons (e.g. "Not Interested" for employee screen) */
+  /** Extra action buttons (e.g. delete on the admin screen) */
   extraActions?: React.ReactNode;
-  /** Show assigned to chip (admin view) */
+  /** Show assigned-to chip (admin view) */
   assignedToName?: string;
-  /** Search query for highlighting — future use */
+  /** Search query used to highlight matches in name and phone */
   searchQuery?: string;
 }
 
@@ -73,126 +94,132 @@ export const DynamicLeadCard = React.memo(({
   dateLabel,
   extraActions,
   assignedToName,
+  searchQuery,
 }: DynamicLeadCardProps) => {
-  const statusColor = STATUS_COLORS[lead.status] || colors.primary;
-  const showPinned = !!onTogglePin && lead.isPinned;
-
-  // Only enabled fields in their order
+  const st = STATUS_STYLE[lead.status] ?? { bar: colors.primary, fg: colors.primary, bg: colors.primaryLight };
+  const showPinned = !!onTogglePin && !!lead.isPinned;
+  const name = lead.name ?? '';
   const enabledFields = cardFields.filter((f) => f.enabled);
+  const hasPhone = !!lead.phone;
+
+  const summary =
+    `${name || 'Lead'}, status ${lead.status}` +
+    (assignedToName ? `, assigned to ${assignedToName}` : '') +
+    (showPinned ? ', pinned' : '');
 
   return (
-    <TouchableOpacity
-      style={[styles.leadCard, showPinned && styles.pinnedCard]}
-      onPress={onPress}
-      activeOpacity={0.7}
-    >
-      {/* Pinned badge */}
-      {showPinned && (
-        <TouchableOpacity
-          style={styles.pinnedIndicator}
-          onPress={onTogglePin}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+    <View style={[styles.leadCard, showPinned && styles.pinnedCard]}>
+      <View style={[styles.colorBar, { backgroundColor: st.bar }]} />
+
+      <View style={styles.body}>
+        {/* Main tap area: opens the lead */}
+        <Pressable
+          onPress={onPress}
+          style={({ pressed }) => [styles.main, pressed && styles.pressed]}
+          accessibilityRole="button"
+          accessibilityLabel={summary}
+          accessibilityHint="Opens lead details"
+          android_ripple={{ color: colors.primaryLight }}
         >
-          <Ionicons name="bookmark" size={12} color={colors.white} />
-          <Text style={styles.pinnedText}>Pinned</Text>
-        </TouchableOpacity>
-      )}
-
-      {/* Left color bar */}
-      <View style={[styles.colorBar, { backgroundColor: statusColor }]} />
-
-      <View style={styles.cardContent}>
-        {/* Top row — avatar + name + status badge (always fixed) */}
-        <View style={styles.cardTop}>
           <View style={styles.avatarCircle}>
-            <Text style={styles.avatarText}>
-              {lead.name.charAt(0).toUpperCase()}
-            </Text>
+            <Text style={styles.avatarText}>{name.charAt(0).toUpperCase() || '?'}</Text>
           </View>
 
           <View style={styles.leadInfo}>
-            <Text style={styles.leadName} numberOfLines={1}>
-              {lead.name}
-            </Text>
+            <View style={styles.nameRow}>
+              <Highlight text={name} query={searchQuery} style={styles.leadName} numberOfLines={1} />
+            </View>
 
-            {/* Dynamic fields rendered below name */}
             {enabledFields.map((field) => {
               const value = getFieldValue(lead, field.key);
               if (!value) return null;
-
-              const iconName = FIELD_ICONS[field.key] || 'apps-outline';
-              const isCustom = field.isCustom;
-
+              const iconName = FIELD_ICONS[field.key] || 'ellipse-outline';
+              const isPhone = field.key === 'phone' || field.key === 'secondaryPhone';
               return (
                 <View key={field.key} style={styles.fieldRow}>
-                  <Text style={styles.fieldIcon}>•</Text>
-                  <Text
-                    style={[styles.fieldValue, isCustom && styles.customFieldValue]}
-                    numberOfLines={1}
-                  >
-                    {isCustom ? `${field.label}: ${value}` : value}
-                  </Text>
+                  <Ionicons name={iconName as any} size={ICON_SM} color={colors.textSecondary} style={styles.fieldIcon} />
+                  {isPhone ? (
+                    <Highlight text={value} query={searchQuery} style={styles.fieldValue} numberOfLines={1} />
+                  ) : (
+                    <Text style={[styles.fieldValue, field.isCustom && styles.customFieldValue]} numberOfLines={1}>
+                      {field.isCustom ? `${field.label}: ${value}` : value}
+                    </Text>
+                  )}
                 </View>
               );
             })}
           </View>
 
-          {/* Status badge */}
-          <View style={[styles.statusBadge, { backgroundColor: statusColor + '20' }]}>
-            <Text style={[styles.statusText, { color: statusColor }]}>
-              {lead.status}
-            </Text>
+          <View style={[styles.statusBadge, { backgroundColor: st.bg }]}>
+            <Text style={[styles.statusText, { color: st.fg }]} numberOfLines={1}>{lead.status}</Text>
           </View>
-        </View>
+        </Pressable>
 
-        {/* Bottom row */}
-        <View style={styles.cardBottom}>
-          <View style={styles.bottomLeft}>
+        {/* Footer: meta on the left, actions on the right */}
+        <View style={styles.footer}>
+          <View style={styles.footerLeft}>
+            {showPinned ? (
+              <Pressable
+                onPress={onTogglePin}
+                hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+                style={styles.pinPill}
+                accessibilityRole="button"
+                accessibilityLabel="Pinned. Tap to unpin"
+              >
+                <Ionicons name="bookmark" size={12} color={colors.primary} />
+                <Text style={styles.pinText}>Pinned</Text>
+              </Pressable>
+            ) : null}
             {assignedToName ? (
               <View style={styles.chip}>
-                <Ionicons name="person-outline" size={12} color={colors.textSecondary} />
-                <Text style={styles.chipText} numberOfLines={1}>
-                  {assignedToName}
-                </Text>
+                <Ionicons name="person-outline" size={ICON_SM} color={colors.textSecondary} />
+                <Text style={styles.chipText} numberOfLines={1}>{assignedToName}</Text>
               </View>
             ) : dateLabel ? (
               <View style={styles.chip}>
-                <Ionicons name="calendar-outline" size={12} color={colors.textSecondary} />
-                <Text style={styles.chipText}>{dateLabel}</Text>
+                <Ionicons name="calendar-outline" size={ICON_SM} color={colors.textSecondary} />
+                <Text style={styles.chipText} numberOfLines={1}>{dateLabel}</Text>
               </View>
             ) : null}
           </View>
 
-          <View style={styles.actionButtons}>
+          <View style={styles.actions}>
             {extraActions}
-            <TouchableOpacity
-              style={styles.actionBtn}
-              onPress={() => Linking.openURL(`tel:${lead.phone}`)}
+            <Pressable
+              style={({ pressed }) => [styles.actionBtn, !hasPhone && styles.actionDisabled, pressed && styles.pressed]}
+              disabled={!hasPhone}
+              onPress={() => openUrl(`tel:${lead.phone}`)}
+              accessibilityRole="button"
+              accessibilityLabel={`Call ${name || 'lead'}`}
+              accessibilityState={{ disabled: !hasPhone }}
             >
-              <Ionicons name="call" size={16} color={colors.primary} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.actionBtn, styles.whatsappBtn]}
-              onPress={() => {
-                const phone = lead.phone.replace(/\D/g, '');
-                Linking.openURL(`https://wa.me/91${phone}`);
-              }}
+              <Ionicons name="call" size={ICON_MD} color={colors.primary} />
+            </Pressable>
+            <Pressable
+              style={({ pressed }) => [styles.actionBtn, styles.whatsappBtn, !hasPhone && styles.actionDisabled, pressed && styles.pressed]}
+              disabled={!hasPhone}
+              onPress={() => openUrl(`https://wa.me/91${(lead.phone ?? '').replace(/\D/g, '').slice(-10)}`)}
+              accessibilityRole="button"
+              accessibilityLabel={`WhatsApp ${name || 'lead'}`}
+              accessibilityState={{ disabled: !hasPhone }}
             >
-              <Ionicons name="logo-whatsapp" size={16} color="#25D366" />
-            </TouchableOpacity>
+              <Ionicons name="logo-whatsapp" size={ICON_MD} color="#128C4A" />
+            </Pressable>
           </View>
         </View>
       </View>
-    </TouchableOpacity>
+    </View>
   );
 });
 
 const styles = StyleSheet.create({
   leadCard: {
     backgroundColor: colors.white,
-    borderRadius: 14,
+    borderRadius: 16,
     flexDirection: 'row',
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.border,
     elevation: 2,
     shadowColor: colors.shadow,
     shadowOffset: { width: 0, height: 1 },
@@ -200,68 +227,76 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   pinnedCard: { borderWidth: 1.5, borderColor: colors.primary, elevation: 4 },
-  pinnedIndicator: {
-    position: 'absolute', top: 0, right: 0,
-    backgroundColor: colors.primary,
-    paddingHorizontal: spacing.sm, paddingVertical: 2,
-    borderBottomLeftRadius: 8, flexDirection: 'row',
-    alignItems: 'center', gap: 4, zIndex: 1,
-  },
-  pinnedText: { fontSize: 10, color: colors.white, fontWeight: typography.bold },
   colorBar: { width: 4 },
-  cardContent: { flex: 1, padding: spacing.md, gap: spacing.xs },
-  cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  body: { flex: 1 },
+
+  main: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.md,
+    padding: spacing.md,
+    paddingBottom: spacing.sm,
+  },
+  pressed: { opacity: 0.7 },
+
   avatarCircle: {
-    width: 40, height: 40, borderRadius: 20,
+    width: 44, height: 44, borderRadius: 22,
     backgroundColor: colors.primaryLight,
     justifyContent: 'center', alignItems: 'center',
     flexShrink: 0,
   },
-  avatarText: {
-    fontSize: typography.md,
-    fontWeight: typography.bold,
-    color: colors.primary,
-  },
-  leadInfo: { flex: 1, gap: 2 },
+  avatarText: { fontSize: typography.md, fontWeight: typography.bold, color: colors.primary },
+
+  leadInfo: { flex: 1, gap: 4 },
+  nameRow: { flexDirection: 'row', alignItems: 'center' },
   leadName: {
+    flex: 1,
     fontSize: typography.base,
     fontWeight: typography.semiBold,
     color: colors.textPrimary,
   },
-  fieldRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 2,
-  },
-  fieldIcon: { flexShrink: 0 },
-  fieldValue: {
-    fontSize: typography.sm,
-    color: colors.textSecondary,
-    flex: 1,
-  },
+  fieldRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  fieldIcon: { width: 16, textAlign: 'center' },
+  fieldValue: { flex: 1, fontSize: typography.sm, color: colors.textSecondary },
   customFieldValue: { color: colors.textPrimary },
+  highlight: { backgroundColor: '#FEF08A', color: '#1A1A1A', fontWeight: '700' },
+
   statusBadge: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 3,
-    borderRadius: 8,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 4,
+    borderRadius: 999,
     flexShrink: 0,
+    maxWidth: 110,
   },
   statusText: { fontSize: typography.xs, fontWeight: typography.semiBold },
-  cardBottom: {
+
+  footer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 2,
+    gap: spacing.sm,
+    marginHorizontal: spacing.md,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
   },
-  bottomLeft: { flex: 1 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  footerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
   chipText: { fontSize: typography.xs, color: colors.textSecondary, flexShrink: 1 },
-  actionButtons: { flexDirection: 'row', gap: spacing.sm },
+  pinPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    backgroundColor: colors.primaryLight, borderRadius: 999,
+    paddingHorizontal: spacing.sm, paddingVertical: 3,
+  },
+  pinText: { fontSize: 11, color: colors.primary, fontWeight: typography.bold },
+
+  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   actionBtn: {
+    width: TARGET, height: TARGET, borderRadius: 12,
     backgroundColor: colors.primaryLight,
-    padding: spacing.sm,
-    borderRadius: 8,
+    alignItems: 'center', justifyContent: 'center',
   },
   whatsappBtn: { backgroundColor: '#E8FFF1' },
+  actionDisabled: { opacity: 0.4 },
 });

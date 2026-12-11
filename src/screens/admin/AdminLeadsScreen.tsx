@@ -3,11 +3,11 @@ import {
   View, Text, StyleSheet, FlatList, Platform,
   TouchableOpacity, TextInput, RefreshControl,
   ScrollView, Linking, ActivityIndicator,
-  Modal, KeyboardAvoidingView, Pressable,
+  Modal, KeyboardAvoidingView, Pressable, Animated,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { useLeadStore } from '../../store/leadStore';
 import { useAdminStore } from '../../store/adminStore';
 import { useCustomFieldStore } from '../../store/customFieldStore';
@@ -44,6 +44,7 @@ type StatusFilter = {
 };
 
 const STATUS_FILTERS: StatusFilter[] = [
+  { label: 'All', value: 'All', icon: 'apps-outline', color: '#6366F1' },
   { label: 'New', value: 'New', icon: 'list-outline', color: '#6B7280' },
   { label: 'Interested', value: 'Interested', icon: 'flame-outline', color: '#EF4444' },
   { label: 'Contacted', value: 'Contacted', icon: 'radio-button-on-outline', color: '#F59E0B' },
@@ -123,6 +124,43 @@ function HighlightText({
 // ─────────────────────────────────────────────
 interface Employee { _id: string; name: string; }
 
+// Skeleton placeholders: shows the shape of the list while loading
+const skel = StyleSheet.create({
+  card: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
+    backgroundColor: colors.white, borderRadius: 14, padding: spacing.md,
+    borderWidth: 1, borderColor: colors.border,
+  },
+  avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.border },
+  line: { height: 14, borderRadius: 7, backgroundColor: colors.border },
+});
+
+function LeadSkeleton() {
+  const op = React.useRef(new Animated.Value(0.5)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(op, { toValue: 1, duration: 700, useNativeDriver: true }),
+      Animated.timing(op, { toValue: 0.5, duration: 700, useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [op]);
+  return (
+    <View accessibilityRole="progressbar" accessibilityLabel="Loading leads" style={{ gap: spacing.sm }}>
+      {[0, 1, 2, 3, 4].map((i) => (
+        <Animated.View key={i} style={[skel.card, { opacity: op }]}>
+          <View style={skel.avatar} />
+          <View style={{ flex: 1, gap: 8 }}>
+            <View style={[skel.line, { width: '55%' }]} />
+            <View style={[skel.line, { width: '35%', height: 10 }]} />
+          </View>
+          <View style={[skel.line, { width: 56, height: 22, borderRadius: 11 }]} />
+        </Animated.View>
+      ))}
+    </View>
+  );
+}
+
 function AddLeadModal({
   visible, onClose, onSuccess,
 }: {
@@ -132,6 +170,7 @@ function AddLeadModal({
 }) {
   const { createLead } = useLeadStore();
   const { fields: customFields, fetchFields } = useCustomFieldStore();
+  const insets = useSafeAreaInsets();
 
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState<Partial<typeof EMPTY_FORM & { assignedTo: string }> & Record<string, string>>({});
@@ -222,7 +261,7 @@ function AddLeadModal({
           secondaryPhone: form.secondaryPhone.trim() ? 'Lead already exists with this number.' : '',
         });
       } else {
-        Toast.show({ type: 'error', text1: 'Error ❌', text2: msg, visibilityTime: 3000 });
+        Toast.show({ type: 'error', text1: 'Error', text2: msg, visibilityTime: 3000 });
       }
     } finally {
       setIsSubmitting(false);
@@ -235,14 +274,16 @@ function AddLeadModal({
         style={addStyles.kav}
         behavior={keyboardAvoidingBehavior}
       >
-        <TouchableOpacity style={addStyles.overlay} activeOpacity={1} onPress={resetAndClose} />
+        <TouchableOpacity style={addStyles.overlay} activeOpacity={1} onPress={resetAndClose}
+          accessibilityRole="button" accessibilityLabel="Close add lead dialog" />
 
         <View style={addStyles.sheet}>
           <View style={addStyles.handle} />
 
           <View style={addStyles.sheetHeader}>
-            <Text style={addStyles.sheetTitle}>Add New Lead</Text>
-            <TouchableOpacity onPress={resetAndClose} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Text style={addStyles.sheetTitle} accessibilityRole="header">Add New Lead</Text>
+            <TouchableOpacity onPress={resetAndClose} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={24} color={colors.textPrimary} />
             </TouchableOpacity>
           </View>
@@ -255,9 +296,10 @@ function AddLeadModal({
           >
             <Text style={addStyles.sectionLabel}>REQUIRED</Text>
 
-            <Text style={addStyles.label}>👤 Full Name</Text>
+            <Text style={addStyles.label}>Full Name</Text>
             <TextInput
               style={[addStyles.input, errors.name ? addStyles.inputError : null]}
+              accessibilityLabel="Full name"
               placeholder="e.g. Rahul Sharma"
               placeholderTextColor={colors.textLight}
               value={form.name}
@@ -267,9 +309,10 @@ function AddLeadModal({
             />
             {errors.name ? <Text style={addStyles.errText}>{errors.name}</Text> : null}
 
-            <Text style={addStyles.label}>📞 Primary Phone</Text>
+            <Text style={addStyles.label}>Primary Phone</Text>
             <TextInput
               style={[addStyles.input, errors.primaryPhone ? addStyles.inputError : null]}
+              accessibilityLabel="Primary phone"
               placeholder="10-digit mobile number"
               placeholderTextColor={colors.textLight}
               value={form.primaryPhone}
@@ -281,9 +324,10 @@ function AddLeadModal({
 
             <Text style={[addStyles.sectionLabel, { marginTop: spacing.md }]}>OPTIONAL</Text>
 
-            <Text style={addStyles.label}>📱 Secondary Phone</Text>
+            <Text style={addStyles.label}>Secondary Phone</Text>
             <TextInput
               style={[addStyles.input, errors.secondaryPhone ? addStyles.inputError : null]}
+              accessibilityLabel="Secondary phone"
               placeholder="10-digit mobile number"
               placeholderTextColor={colors.textLight}
               value={form.secondaryPhone}
@@ -293,9 +337,10 @@ function AddLeadModal({
             />
             {errors.secondaryPhone ? <Text style={addStyles.errText}>{errors.secondaryPhone}</Text> : null}
 
-            <Text style={addStyles.label}>✉️ Email</Text>
+            <Text style={addStyles.label}>Email</Text>
             <TextInput
               style={[addStyles.input, errors.email ? addStyles.inputError : null]}
+              accessibilityLabel="Email"
               placeholder="e.g. rahul@email.com"
               placeholderTextColor={colors.textLight}
               value={form.email}
@@ -306,9 +351,10 @@ function AddLeadModal({
             />
             {errors.email ? <Text style={addStyles.errText}>{errors.email}</Text> : null}
 
-            <Text style={addStyles.label}>📍 City</Text>
+            <Text style={addStyles.label}>City</Text>
             <TextInput
               style={addStyles.input}
+              accessibilityLabel="City"
               placeholder="e.g. Pune"
               placeholderTextColor={colors.textLight}
               value={form.city}
@@ -320,7 +366,7 @@ function AddLeadModal({
 
 
             <Text style={[addStyles.sectionLabel, { marginTop: spacing.md }]}>ASSIGN</Text>
-            <Text style={addStyles.label}>👔 Assign to Employee</Text>
+            <Text style={addStyles.label}>Assign to Employee</Text>
 
             {empLoading ? (
               <ActivityIndicator color={colors.primary} style={{ marginVertical: 8 }} />
@@ -328,7 +374,10 @@ function AddLeadModal({
               <>
                 <TouchableOpacity
                   style={[addStyles.input, addStyles.pickerBtn]}
-                  onPress={() => setShowPicker(true)}
+                  onPress={() => setShowPicker((v) => !v)}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showPicker }}
+                  accessibilityLabel={`Assign to employee: ${selectedEmployee ? selectedEmployee.name : 'unassigned'}`}
                 >
                   <Text style={selectedEmployee ? addStyles.pickerValue : addStyles.pickerPlaceholder}>
                     {selectedEmployee ? selectedEmployee.name : 'Leave unassigned'}
@@ -382,14 +431,17 @@ function AddLeadModal({
             )}
           </ScrollView>
 
-          <View style={addStyles.footer}>
-            <TouchableOpacity style={addStyles.cancelBtn} onPress={resetAndClose}>
+          <View style={[addStyles.footer, { paddingBottom: spacing.base + insets.bottom }]}>
+            <TouchableOpacity style={addStyles.cancelBtn} onPress={resetAndClose} accessibilityRole="button">
               <Text style={addStyles.cancelText}>Cancel</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[addStyles.saveBtn, isSubmitting && addStyles.btnDisabled]}
               onPress={handleSubmit}
               disabled={isSubmitting}
+              accessibilityRole="button"
+              accessibilityLabel="Save lead"
+              accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
             >
               {isSubmitting
                 ? <ActivityIndicator color={colors.white} size="small" />
@@ -571,7 +623,7 @@ function LeadFilterSheet({ visible, onClose, onApply, initialFilters, customFiel
             showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
 
             {/* Date Range */}
-            <Text style={fStyles.sectionLabel}>📅 DATE RANGE</Text>
+            <Text style={fStyles.sectionLabel}>DATE RANGE</Text>
             <View style={fStyles.dateGroup}>
               <View style={{ flex: 1 }}>
                 <Text style={fStyles.inputLabel}>From</Text>
@@ -603,7 +655,7 @@ function LeadFilterSheet({ visible, onClose, onApply, initialFilters, customFiel
             {/* Custom fields — all types */}
             {allCustomFields.length > 0 && (
               <>
-                <Text style={fStyles.sectionLabel}>🗂 CUSTOM FIELDS</Text>
+                <Text style={fStyles.sectionLabel}>CUSTOM FIELDS</Text>
                 {allCustomFields.map((f) => (
                   <View key={f._id} style={{ marginBottom: spacing.sm }}>
                     <Text style={fStyles.inputLabel}>{f.label}</Text>
@@ -757,7 +809,7 @@ const fStyles = StyleSheet.create({
   },
   dropdownItem: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: spacing.md, paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md, minHeight: 48,
     borderBottomWidth: 1, borderBottomColor: colors.border,
   },
   dropdownItemActive: { backgroundColor: colors.primaryLight },
@@ -786,6 +838,7 @@ const fStyles = StyleSheet.create({
 export default function AdminLeadsScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
+  const route = useRoute<any>();
   // FIX: Previously used fetchLeads from leadStore which hits /leads (getMyLeads).
   // Even though getMyLeads doesn't filter by assignedTo for admins, it shares
   // the Zustand `leads` state with the employee flow — causing stale state issues
@@ -820,6 +873,15 @@ export default function AdminLeadsScreen() {
   const [showFilterSheet, setShowFilterSheet] = useState(false);
   const [activeLeadFilters, setActiveLeadFilters] = useState<LeadFilters>({});
   const [todayCount, setTodayCount] = useState<number | null>(null);
+  const [isFetching, setIsFetching] = useState(false);   // any in-flight request (incl. background refresh)
+  const [searchFocused, setSearchFocused] = useState(false);
+
+  // Per-tab cache so switching status chips shows data instantly (stale-while-revalidate)
+  const cacheRef = React.useRef<Record<string, any[]>>({});
+  // Guards against slow older responses overwriting newer ones
+  const requestIdRef = React.useRef(0);
+  // "All leads" (limit 99999) is only needed for filter-sheet dropdowns -> load lazily
+  const optionsLoadedRef = React.useRef(false);
 
   // ── Export CSV state ───────────────────────────────────────────────────────
   const [showExportModal, setShowExportModal] = useState(false);
@@ -860,17 +922,37 @@ export default function AdminLeadsScreen() {
     return `${year}-${month}-${day}`;
   }, []);
 
-  // Fetch ALL leads once (no status/date filter) — used only for
-  // custom field dropdown option lists, so they're always complete
-  // regardless of which status tab or date filter is active.
+  // Fetch ALL leads — used only for custom-field dropdown options in the
+  // filter sheet. Loaded lazily (first time the sheet opens), NOT on every
+  // focus / tab change, because it downloads the whole lead table.
   const loadAllLeadsForOptions = React.useCallback(async () => {
     try {
       const res = await fetchAllLeads({ limit: '99999' });
       setAllLeadsRef(res.leads ?? []);
     } catch {
-      // non-critical — dropdown just falls back to text input
+      optionsLoadedRef.current = false; // retry next time
     }
   }, [fetchAllLeads]);
+
+  const openFilterSheet = React.useCallback(() => {
+    setShowFilterSheet(true);
+    if (!optionsLoadedRef.current) {
+      optionsLoadedRef.current = true;
+      loadAllLeadsForOptions();
+    }
+  }, [loadAllLeadsForOptions]);
+
+  // Today's count is independent of status tab -> fetch separately,
+  // only on focus / refresh / add / delete (not on every chip tap).
+  const loadTodayCount = React.useCallback(async () => {
+    try {
+      const today = getTodayFilter();
+      const res = await fetchAllLeads({ dateFrom: today, dateTo: today, limit: '1' });
+      setTodayCount(res.total ?? 0);
+    } catch {
+      // non-critical
+    }
+  }, [fetchAllLeads, getTodayFilter]);
 
   // ── Data fetching ──────────────────────────────────────────────────────────
   // Explicit args — never closes over stale state. All callers pass current values.
@@ -879,19 +961,34 @@ export default function AdminLeadsScreen() {
     filterVal: string,
     extraFilters: LeadFilters = {},
   ) => {
-    setIsLoading(true);
+    const isSearch = !!searchVal.trim();
+    const cacheKey = JSON.stringify([filterVal, extraFilters]);
+    const cached = !isSearch ? cacheRef.current[cacheKey] : undefined;
+    const reqId = ++requestIdRef.current;
+    setIsFetching(true);
+
+    if (cached) {
+      // Instant paint from cache, refresh silently in background
+      setLeads(cached);
+      setIsLoading(false);
+    } else {
+      // No cache: clear old tab's data right away so UI reacts immediately
+      setLeads([]);
+      setIsLoading(true);
+    }
+
     try {
       const filters: Record<string, string> = { limit: '99999' };
 
-      if (searchVal.trim()) {
+      if (isSearch) {
         filters.search = searchVal.trim();
       } else {
-        filters.status = filterVal;
+        // 'All' = every lead (all statuses mixed, no 30-day archive window)
+        if (filterVal === 'All') filters.all = 'true';
+        else filters.status = filterVal;
 
-        if (extraFilters.dateFrom || extraFilters.dateTo) {
-          if (extraFilters.dateFrom) filters.dateFrom = extraFilters.dateFrom;
-          if (extraFilters.dateTo)   filters.dateTo   = extraFilters.dateTo;
-        }
+        if (extraFilters.dateFrom) filters.dateFrom = extraFilters.dateFrom;
+        if (extraFilters.dateTo)   filters.dateTo   = extraFilters.dateTo;
 
         if (extraFilters.customFields) {
           Object.entries(extraFilters.customFields).forEach(([k, v]) => {
@@ -900,26 +997,20 @@ export default function AdminLeadsScreen() {
         }
       }
 
-      const todayFilters: Record<string, string> = {
-        dateFrom: getTodayFilter(),
-        dateTo:   getTodayFilter(),
-        limit: '1',
-      };
+      const mainRes = await fetchAllLeads(filters);
+      if (reqId !== requestIdRef.current) return; // a newer request superseded this one
 
-      const [mainRes, countRes] = await Promise.all([
-        fetchAllLeads(filters),
-        fetchAllLeads(todayFilters),
-      ]);
-
-      setLeads(mainRes.leads ?? []);
-      setTodayCount(countRes.total ?? 0);
+      const list = mainRes.leads ?? [];
+      if (!isSearch) cacheRef.current[cacheKey] = list;
+      setLeads(list);
     } catch (err: any) {
+      if (reqId !== requestIdRef.current) return;
       console.error('AdminLeadsScreen loadLeads error:', err?.response?.data ?? err.message);
-      setLeads([]);
+      if (!cached) setLeads([]);
     } finally {
-      setIsLoading(false);
+      if (reqId === requestIdRef.current) { setIsLoading(false); setIsFetching(false); }
     }
-  }, [fetchAllLeads, getTodayFilter]);
+  }, [fetchAllLeads]);
 
   // ── Effects ────────────────────────────────────────────────────────────────
   // useFocusEffect handles ALL loads (initial mount + back-navigation).
@@ -934,35 +1025,55 @@ export default function AdminLeadsScreen() {
 
   useFocusEffect(
     React.useCallback(() => {
+      // Dashboard card navigation: AdminLeads { filterStatus: 'New' | 'All' | 'Pending' }
+      const incoming = route.params?.filterStatus;
+      if (incoming && STATUS_FILTERS.some((f) => f.value === incoming)) {
+        filterRef.current = incoming;
+        searchRef.current = '';
+        extraFiltersRef.current = {};
+        setActiveFilter(incoming);
+        setSearch('');
+        setActiveLeadFilters({});
+        navigation.setParams({ filterStatus: undefined, ts: undefined }); // consume once
+      }
       loadLeads(searchRef.current, filterRef.current, extraFiltersRef.current);
-      loadAllLeadsForOptions();
-    }, [loadLeads, loadAllLeadsForOptions])
+      loadTodayCount();
+      optionsLoadedRef.current = false; // refresh dropdown options next time sheet opens
+    }, [loadLeads, loadTodayCount, route.params?.filterStatus, route.params?.ts])
   );
 
-  const hasFiredOnce = React.useRef(false);
+  // Status chip / advanced filter change -> load IMMEDIATELY (no debounce).
+  const filterFiredOnce = React.useRef(false);
   useEffect(() => {
-    if (!hasFiredOnce.current) {
-      hasFiredOnce.current = true;
-      return;
-    }
+    if (!filterFiredOnce.current) { filterFiredOnce.current = true; return; }
+    loadLeads(search, activeFilter, activeLeadFilters);
+  }, [activeFilter, activeLeadFilters]);
+
+  // Search typing -> debounce only here.
+  const searchFiredOnce = React.useRef(false);
+  useEffect(() => {
+    if (!searchFiredOnce.current) { searchFiredOnce.current = true; return; }
     const t = setTimeout(() => loadLeads(search, activeFilter, activeLeadFilters), 400);
     return () => clearTimeout(t);
-  }, [search, activeFilter, activeLeadFilters]);
+  }, [search]);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadLeads(search, activeFilter, activeLeadFilters);
+    cacheRef.current = {};
+    await Promise.all([loadLeads(search, activeFilter, activeLeadFilters), loadTodayCount()]);
     setRefreshing(false);
   };
 
   const handleLeadAdded = async (leadName: string) => {
     Toast.show({
       type: 'success',
-      text1: 'Lead Added ✅',
+      text1: 'Lead Added',
       text2: `${leadName} has been added successfully`,
       visibilityTime: 2500,
     });
-    await loadLeads(search, activeFilter, activeLeadFilters);
+    cacheRef.current = {};
+    optionsLoadedRef.current = false;
+    await Promise.all([loadLeads(search, activeFilter, activeLeadFilters), loadTodayCount()]);
   };
 
 
@@ -984,6 +1095,10 @@ export default function AdminLeadsScreen() {
           try {
             await softDeleteLead(item._id);
             setLeads((prev) => prev.filter((l) => l._id !== item._id));
+            Object.keys(cacheRef.current).forEach((k) => {
+              cacheRef.current[k] = cacheRef.current[k].filter((l) => l._id !== item._id);
+            });
+            loadTodayCount();
             Toast.show({ type: 'success', text1: 'Lead Deleted' });
           } catch {
             Toast.show({ type: 'error', text1: 'Delete Failed', text2: 'Please try again.' });
@@ -1003,13 +1118,16 @@ export default function AdminLeadsScreen() {
           <TouchableOpacity
             style={styles.deleteBtn}
             onPress={handleDelete}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            accessibilityRole="button"
+            accessibilityLabel={`Delete lead ${item.name ?? ''}`.trim()}
           >
             <Ionicons name="trash-outline" size={16} color="#EF4444" />
           </TouchableOpacity>
         }
       />
     );
-  }, [enabledCardFields, search, navigation, softDeleteLead]);
+  }, [enabledCardFields, search, navigation, softDeleteLead, loadTodayCount]);
 
   // ── Export CSV handler (ArchiveScreen pattern) ────────────────────────────
   const handleExportCSV = React.useCallback(async () => {
@@ -1053,7 +1171,7 @@ export default function AdminLeadsScreen() {
         }
       }
 
-      Toast.show({ type: 'success', text1: 'Leads exported successfully ✅' });
+      Toast.show({ type: 'success', text1: 'Leads exported successfully' });
       setShowExportModal(false);
     } catch (err: any) {
       Toast.show({ type: 'error', text1: 'Export failed', text2: err?.message ?? 'Try again' });
@@ -1062,94 +1180,154 @@ export default function AdminLeadsScreen() {
     }
   }, [exportFromDate, exportToDate, exportLeadsCSV]);
 
+  const activeFilterMeta = STATUS_FILTERS.find((f) => f.value === activeFilter) ?? STATUS_FILTERS[0];
+  const isSearching = !!search.trim();
+  const activeFilterCount =
+    (activeLeadFilters.dateFrom || activeLeadFilters.dateTo ? 1 : 0) +
+    Object.values(activeLeadFilters.customFields ?? {}).filter(Boolean).length;
+
+  const subtitleText = isSearching
+    ? `${leads.length} result${leads.length === 1 ? '' : 's'} for "${search.trim()}"`
+    : isLoading && !leads.length
+      ? 'Loading…'
+      : `${leads.length} ${activeFilter === 'All' ? '' : activeFilter + ' '}lead${leads.length === 1 ? '' : 's'}`;
+
+  const clearSearchAndFilters = () => {
+    setSearch('');
+    setActiveLeadFilters({});
+  };
+
   return (
     <View style={styles.wrapper}>
       <SafeAreaView style={styles.safeArea} edges={['top']}>
 
         {/* Header */}
         <View style={styles.header}>
-          <Text style={styles.title}>
-            Today's Leads <Text style={styles.countInline}>({todayCount ?? leads.length})</Text>
-          </Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title} accessibilityRole="header">Leads</Text>
+            <View style={styles.subRow}>
+              <Text style={styles.subText} numberOfLines={1}>{subtitleText}</Text>
+              {!isSearching && todayCount !== null && (
+                <>
+                  <View style={styles.subDot} />
+                  <Text style={styles.subText}>{todayCount} today</Text>
+                </>
+              )}
+              {isFetching && leads.length > 0 && (
+                <ActivityIndicator size="small" color={colors.primary}
+                  style={{ marginLeft: 6, transform: [{ scale: 0.75 }] }} />
+              )}
+            </View>
+          </View>
           <View style={styles.headerRight}>
-            <TouchableOpacity style={styles.addBtn} onPress={() => setShowAddModal(true)}>
+            <TouchableOpacity style={styles.exportBtn} onPress={() => setShowExportModal(true)}
+              accessibilityRole="button" accessibilityLabel="Export leads" activeOpacity={0.7}>
+              <Ionicons name="download-outline" size={19} color="#059669" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.filterIconBtn, activeFilterCount > 0 && styles.filterIconBtnActive]}
+              onPress={openFilterSheet}
+              accessibilityRole="button"
+              accessibilityLabel={activeFilterCount > 0 ? `Filters, ${activeFilterCount} applied` : 'Filters'} activeOpacity={0.7}
+            >
+              <Ionicons name="options-outline" size={19} color={colors.primary} />
+              {activeFilterCount > 0 && (
+                <View style={styles.filterBadge}>
+                  <Text style={styles.filterBadgeText}>{activeFilterCount}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.addBtn} onPress={() => setShowAddModal(true)}
+              accessibilityRole="button" accessibilityLabel="Add lead" activeOpacity={0.8}>
               <Ionicons name="person-add" size={18} color={colors.white} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.filterIconBtn, Object.keys(activeLeadFilters).some(
-                (k) => activeLeadFilters[k as keyof LeadFilters] !== undefined
-              ) && styles.filterIconBtnActive]}
-              onPress={() => setShowFilterSheet(true)}
-            >
-              <Ionicons name="options-outline" size={18} color={colors.primary} />
-              {Object.keys(activeLeadFilters).some(
-                (k) => activeLeadFilters[k as keyof LeadFilters] !== undefined
-              ) && <View style={styles.filterDot} />}
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.exportBtn}
-              onPress={() => setShowExportModal(true)}
-            >
-              <Ionicons name="download-outline" size={18} color="#059669" />
             </TouchableOpacity>
           </View>
         </View>
 
         {/* Search */}
-        <View style={styles.searchContainer}>
-          <Ionicons name="search" size={18} color={colors.textSecondary} />
+        <View style={[styles.searchContainer, searchFocused && styles.searchContainerFocused]}>
+          <Ionicons name="search" size={18} color={searchFocused ? colors.primary : colors.textSecondary} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search by name or phone..."
+            accessibilityLabel="Search leads by name or phone"
+            placeholder="Search by name or phone…"
             placeholderTextColor={colors.textLight}
             value={search}
             onChangeText={setSearch}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+            returnKeyType="search"
+            autoCorrect={false}
             selectionColor={colors.primary}
             cursorColor={colors.primary}
           />
           {search.length > 0 && (
-            <TouchableOpacity onPress={() => setSearch('')}>
+            <TouchableOpacity onPress={() => setSearch('')} hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+              accessibilityRole="button" accessibilityLabel="Clear search">
               <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
             </TouchableOpacity>
           )}
         </View>
 
+        {/* Status chips */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filtersContainer}
           style={styles.filtersScroll}
+          keyboardShouldPersistTaps="handled"
         >
           {STATUS_FILTERS.map((f) => {
-            const isActive = activeFilter === f.value;
+            const isActive = activeFilter === f.value && !isSearching;
             return (
               <TouchableOpacity
                 key={f.value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isActive }}
+                accessibilityLabel={`${f.label} leads`}
                 style={[
                   styles.filterChip,
-                  isActive && {
-                    backgroundColor: `${f.color}15`,
-                    borderColor: f.color,
-                  },
+                  isActive && { backgroundColor: `${f.color}18`, borderColor: f.color },
                 ]}
-                onPress={() => setActiveFilter(f.value)}
+                onPress={() => {
+                  if (isSearching) setSearch('');
+                  setActiveFilter(f.value);
+                }}
+                activeOpacity={0.7}
               >
                 <Ionicons name={f.icon as any} size={15} color={f.color} />
                 <Text
                   style={[
                     styles.filterText,
-                    {
-                      color: isActive ? f.color : colors.textSecondary,
-                      fontWeight: isActive ? '700' : '500',
-                    },
+                    { color: isActive ? colors.textPrimary : colors.textSecondary, fontWeight: isActive ? '700' : '500' },
                   ]}
                 >
                   {f.label}
                 </Text>
+                {isActive && !isLoading && (
+                  <View style={styles.chipCount}>
+                    <Text style={styles.chipCountText}>{leads.length > 999 ? '999+' : leads.length}</Text>
+                  </View>
+                )}
               </TouchableOpacity>
             );
           })}
         </ScrollView>
+
+        {/* Active advanced-filters bar */}
+        {activeFilterCount > 0 && !isSearching && (
+          <View style={styles.activeFiltersBar}>
+            <Ionicons name="funnel" size={13} color={colors.primary} />
+            <Text style={styles.activeFiltersText}>
+              {activeFilterCount} filter{activeFilterCount > 1 ? 's' : ''} applied
+            </Text>
+            <TouchableOpacity onPress={() => setActiveLeadFilters({})}
+              hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+              accessibilityRole="button" accessibilityLabel="Clear applied filters">
+              <Text style={styles.activeFiltersClear}>Clear</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Leads List — FlatList with inline header items.
              Both SectionList+stickySectionHeadersEnabled AND FlatList+stickyHeaderIndices
@@ -1162,8 +1340,13 @@ export default function AdminLeadsScreen() {
             if (item.type === 'header') {
               return (
                 <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionTitle}>{item.title}</Text>
-                  <Text style={styles.sectionCount}>{item.count} leads</Text>
+                  <View style={styles.sectionTitleWrap}>
+                    <View style={[styles.sectionDot, { backgroundColor: activeFilterMeta.color }]} />
+                    <Text style={styles.sectionTitle}>{item.title}</Text>
+                  </View>
+                  <View style={styles.sectionCountPill}>
+                    <Text style={styles.sectionCount}>{item.count}</Text>
+                  </View>
                 </View>
               );
             }
@@ -1176,16 +1359,43 @@ export default function AdminLeadsScreen() {
           initialNumToRender={10}
           contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 24 }]}
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} tintColor={colors.primary} />}
           ListEmptyComponent={
             isLoading ? (
-              <View style={styles.emptyState}>
-                <ActivityIndicator size="large" color={colors.primary} />
-              </View>
+              <LeadSkeleton />
             ) : (
               <View style={styles.emptyState}>
-                <Ionicons name="people-outline" size={64} color={colors.textLight} />
-                <Text style={styles.emptyText}>No leads found</Text>
+                <View style={[styles.emptyIconWrap, { backgroundColor: `${activeFilterMeta.color}15` }]}>
+                  <Ionicons
+                    name={(isSearching ? 'search-outline' : activeFilterMeta.icon) as any}
+                    size={34}
+                    color={activeFilterMeta.color}
+                  />
+                </View>
+                <Text style={styles.emptyText}>
+                  {isSearching
+                    ? 'No matching leads'
+                    : `No ${activeFilter === 'All' ? '' : activeFilter + ' '}leads found`}
+                </Text>
+                <Text style={styles.emptySub}>
+                  {isSearching
+                    ? `Nothing found for "${search.trim()}". Try a different name or number.`
+                    : activeFilterCount > 0
+                      ? 'No leads match the applied filters.'
+                      : 'New leads will show up here.'}
+                </Text>
+                {(isSearching || activeFilterCount > 0) ? (
+                  <TouchableOpacity style={styles.emptyBtn} onPress={clearSearchAndFilters} activeOpacity={0.8} accessibilityRole="button">
+                    <Text style={styles.emptyBtnText}>Clear search & filters</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity style={styles.emptyBtn} onPress={() => setShowAddModal(true)} activeOpacity={0.8} accessibilityRole="button">
+                    <Ionicons name="person-add" size={15} color={colors.white} />
+                    <Text style={styles.emptyBtnText}>Add a lead</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             )
           }
@@ -1196,7 +1406,6 @@ export default function AdminLeadsScreen() {
           onClose={() => setShowFilterSheet(false)}
           onApply={(f) => {
             setActiveLeadFilters(f);
-            loadLeads(search, activeFilter, f);
           }}
           initialFilters={activeLeadFilters}
           customFieldDefs={customFields}
@@ -1217,11 +1426,11 @@ export default function AdminLeadsScreen() {
           onRequestClose={() => setShowExportModal(false)}
         >
           <Pressable style={styles.exportOverlay} onPress={() => setShowExportModal(false)}>
-            <Pressable style={styles.exportSheet} onPress={() => {}}>
+            <Pressable style={styles.exportSheet} onPress={() => {}} accessibilityViewIsModal>
               {/* Title */}
               <View style={styles.exportHeader}>
                 <Ionicons name="download-outline" size={22} color="#059669" />
-                <Text style={styles.exportTitle}>Export Leads to CSV</Text>
+                <Text style={styles.exportTitle} accessibilityRole="header">Export Leads to CSV</Text>
               </View>
               <Text style={styles.exportSubtitle}>
                 Select date range based on lead creation date
@@ -1232,6 +1441,8 @@ export default function AdminLeadsScreen() {
               <TouchableOpacity
                 style={styles.exportDateBtn}
                 onPress={() => setShowExportFromPicker(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`From date ${exportFromDate.toLocaleDateString('en-IN')}. Tap to change`}
               >
                 <Ionicons name="calendar-outline" size={18} color={colors.primary} />
                 <Text style={styles.exportDateText}>
@@ -1258,6 +1469,8 @@ export default function AdminLeadsScreen() {
               <TouchableOpacity
                 style={styles.exportDateBtn}
                 onPress={() => setShowExportToPicker(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`To date ${exportToDate.toLocaleDateString('en-IN')}. Tap to change`}
               >
                 <Ionicons name="calendar-outline" size={18} color={colors.primary} />
                 <Text style={styles.exportDateText}>
@@ -1293,6 +1506,9 @@ export default function AdminLeadsScreen() {
                   style={[styles.exportConfirmBtn, isExporting && { opacity: 0.6 }]}
                   onPress={handleExportCSV}
                   disabled={isExporting}
+                  accessibilityRole="button"
+                  accessibilityLabel="Export CSV"
+                  accessibilityState={{ disabled: isExporting, busy: isExporting }}
                 >
                   {isExporting ? (
                     <ActivityIndicator size="small" color="#fff" />
@@ -1322,16 +1538,20 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row', justifyContent: 'space-between',
     alignItems: 'center', paddingHorizontal: spacing.base,
-    paddingTop: spacing.sm, paddingBottom: spacing.xs,
+    paddingTop: spacing.sm, paddingBottom: spacing.sm,
   },
+  subRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },
+  subText: { fontSize: typography.xs, color: colors.textSecondary, fontWeight: typography.medium, flexShrink: 1 },
+  subDot: { width: 3, height: 3, borderRadius: 2, backgroundColor: colors.textLight, marginHorizontal: 7 },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   title: { fontSize: typography.xxl, fontWeight: typography.bold, color: colors.textPrimary },
   countInline: { fontSize: typography.sm, fontWeight: typography.medium, color: colors.textSecondary },
   addBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
+    width: 44, height: 44, borderRadius: 12,
+    alignItems: 'center', justifyContent: 'center',
     backgroundColor: colors.primary,
-    paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
-    borderRadius: 10,
+    elevation: 3, shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4,
   },
   addBtnText: { fontSize: typography.sm, fontWeight: typography.bold, color: colors.white },
   bulkDeleteBtn: {
@@ -1339,8 +1559,9 @@ const styles = StyleSheet.create({
     borderRadius: 10, borderWidth: 1, borderColor: '#FFCDD2',
   },
   exportBtn: {
-    backgroundColor: '#ECFDF5', padding: spacing.sm,
-    borderRadius: 10, borderWidth: 1, borderColor: '#059669' + '40',
+    width: 44, height: 44, borderRadius: 12,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#047857' + '40',
   },
 
   // Export Modal
@@ -1375,7 +1596,7 @@ const styles = StyleSheet.create({
   exportDateBtn: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
     backgroundColor: colors.primaryLight, borderRadius: 10,
-    paddingHorizontal: spacing.md, paddingVertical: 12,
+    paddingHorizontal: spacing.md, minHeight: 48,
     borderWidth: 1, borderColor: colors.primary + '30',
   },
   exportDateText: {
@@ -1386,8 +1607,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg,
   },
   exportCancelBtn: {
-    flex: 1, paddingVertical: 12, borderRadius: 10,
-    borderWidth: 1, borderColor: colors.borderLight,
+    flex: 1, minHeight: 48, justifyContent: 'center', borderRadius: 10,
+    borderWidth: 1, borderColor: colors.border,
     alignItems: 'center',
   },
   exportCancelText: {
@@ -1397,7 +1618,7 @@ const styles = StyleSheet.create({
   exportConfirmBtn: {
     flex: 2, flexDirection: 'row', alignItems: 'center',
     justifyContent: 'center', gap: spacing.xs,
-    backgroundColor: '#059669', paddingVertical: 12,
+    backgroundColor: '#047857', minHeight: 48,
     borderRadius: 10,
   },
   exportConfirmText: {
@@ -1405,35 +1626,41 @@ const styles = StyleSheet.create({
     fontWeight: typography.bold,
   },
   filterIconBtn: {
-    backgroundColor: colors.primaryLight, padding: spacing.sm,
-    borderRadius: 10, borderWidth: 1, borderColor: colors.primary + '40',
+    width: 44, height: 44, borderRadius: 12,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.primaryLight, borderWidth: 1, borderColor: colors.primary + '40',
     position: 'relative',
   },
   filterIconBtnActive: {
     borderColor: colors.primary,
     backgroundColor: colors.primary + '15',
   },
-  filterDot: {
-    position: 'absolute', top: 4, right: 4,
-    width: 7, height: 7, borderRadius: 4,
-    backgroundColor: colors.primary,
+  filterBadge: {
+    position: 'absolute', top: -5, right: -5,
+    minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4,
+    backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1.5, borderColor: colors.background,
   },
+  filterBadgeText: { fontSize: 11, fontWeight: '700', color: colors.white },
   deleteBtn: {
     backgroundColor: '#FFF0F0',
-    width: 30,
-    height: 30,
-    borderRadius: 8,
+    width: 40,
+    height: 40,
+    borderRadius: 10,
     justifyContent: 'center',
     alignItems: 'center',
   },
   searchContainer: {
     flexDirection: 'row', alignItems: 'center',
     backgroundColor: colors.white, marginHorizontal: spacing.base,
-    marginBottom: spacing.xs, borderRadius: 12,
-    paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
-    gap: spacing.sm, elevation: 1,
+    marginBottom: spacing.xs, borderRadius: 14, height: 48,
+    paddingHorizontal: spacing.md,
+    gap: spacing.sm, borderWidth: 1, borderColor: colors.border,
+    elevation: 1, shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 3,
   },
-  searchInput: { flex: 1, fontSize: typography.base, color: colors.textPrimary },
+  searchContainerFocused: { borderColor: colors.primary, borderWidth: 1.5 },
+  searchInput: { flex: 1, fontSize: typography.base, color: colors.textPrimary, paddingVertical: 0 },
 
   filtersScroll: { flexGrow: 0, flexShrink: 0 },
   filtersContainer: {
@@ -1445,7 +1672,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 6,
     borderRadius: 20, backgroundColor: colors.white,
     borderWidth: 1, borderColor: colors.border,
-    height: 36, justifyContent: 'center',
+    minHeight: 44, justifyContent: 'center',
   },
   filterText: { fontSize: typography.sm, color: colors.textSecondary, fontWeight: typography.medium },
 
@@ -1464,7 +1691,7 @@ const styles = StyleSheet.create({
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   avatar: {
     width: 40, height: 40, borderRadius: 20,
-    backgroundColor: colors.primaryLight, justifyContent: 'center', alignItems: 'center',
+    backgroundColor:'#00BCD4' , justifyContent: 'center', alignItems: 'center',
   },
   avatarText: { fontSize: typography.md, fontWeight: typography.bold, color: colors.primary },
   leadInfo: { flex: 1 },
@@ -1480,19 +1707,46 @@ const styles = StyleSheet.create({
   waBtn: { backgroundColor: '#E8FFF1' },
   sectionHeader: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: spacing.base, paddingVertical: spacing.sm,
-    backgroundColor: colors.background,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
+    paddingHorizontal: 2, paddingTop: spacing.sm, paddingBottom: 2,
   },
+  sectionTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  sectionDot: { width: 8, height: 8, borderRadius: 4 },
   sectionTitle: {
     fontSize: typography.sm, fontWeight: typography.bold,
     color: colors.textPrimary, letterSpacing: 0.3,
   },
+  sectionCountPill: {
+    backgroundColor: colors.border, borderRadius: 10,
+    paddingHorizontal: 9, paddingVertical: 2,
+  },
   sectionCount: {
     fontSize: typography.xs, color: colors.textSecondary,
-    fontWeight: typography.medium,
+    fontWeight: typography.bold,
   },
-  emptyState: { alignItems: 'center', paddingTop: 100, gap: spacing.sm },
+  emptyState: { alignItems: 'center', paddingTop: 80, paddingHorizontal: spacing.xl, gap: spacing.sm },
+  emptyIconWrap: {
+    width: 76, height: 76, borderRadius: 38,
+    alignItems: 'center', justifyContent: 'center', marginBottom: spacing.xs,
+  },
+  emptySub: { fontSize: typography.sm, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 },
+  emptyBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.sm,
+    backgroundColor: colors.primary, paddingHorizontal: spacing.lg, minHeight: 48, borderRadius: 12,
+  },
+  emptyBtnText: { fontSize: typography.sm, fontWeight: typography.bold, color: colors.white },
+  chipCount: {
+    minWidth: 22, height: 20, borderRadius: 10, paddingHorizontal: 6, backgroundColor: colors.textPrimary,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  chipCountText: { fontSize: 11, fontWeight: '700', color: '#fff' },
+  activeFiltersBar: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    marginHorizontal: spacing.base, marginBottom: spacing.xs,
+    paddingHorizontal: spacing.md, paddingVertical: 7, borderRadius: 10,
+    backgroundColor: colors.primaryLight, borderWidth: 1, borderColor: colors.primary + '30',
+  },
+  activeFiltersText: { flex: 1, fontSize: typography.xs, color: colors.primary, fontWeight: typography.semiBold },
+  activeFiltersClear: { fontSize: typography.xs, color: colors.primary, fontWeight: typography.bold },
   emptyText: { fontSize: typography.lg, color: colors.textSecondary, fontWeight: typography.semiBold },
   customFieldRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   customFieldLabel: { fontSize: typography.xs, color: colors.textLight, fontWeight: '600' },
@@ -1528,7 +1782,7 @@ const addStyles = StyleSheet.create({
   },
   input: {
     backgroundColor: colors.background, borderRadius: 10,
-    padding: spacing.md, fontSize: typography.base,
+    padding: spacing.md, minHeight: 48, fontSize: typography.base,
     color: colors.textPrimary, borderWidth: 1, borderColor: colors.border,
   },
   inputError: { borderColor: colors.error, backgroundColor: '#FFF5F5' },
@@ -1566,12 +1820,12 @@ const addStyles = StyleSheet.create({
     padding: spacing.base, borderTopWidth: 1, borderTopColor: colors.border,
   },
   cancelBtn: {
-    flex: 1, padding: spacing.md, borderRadius: 12,
+    flex: 1, minHeight: 48, justifyContent: 'center', borderRadius: 12,
     borderWidth: 1, borderColor: colors.border, alignItems: 'center',
   },
   cancelText: { fontSize: typography.base, color: colors.textSecondary, fontWeight: typography.semiBold },
   saveBtn: {
-    flex: 2, padding: spacing.md, borderRadius: 12,
+    flex: 2, minHeight: 48, justifyContent: 'center', borderRadius: 12,
     backgroundColor: colors.primary, alignItems: 'center',
   },
   saveText: { fontSize: typography.base, color: colors.white, fontWeight: typography.bold },

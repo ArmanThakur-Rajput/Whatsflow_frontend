@@ -256,9 +256,9 @@ const sm = StyleSheet.create({
 });
 
 // ─── Property Card ────────────────────────────────────────────────────────────
-function PropertyCard({ property, query, onStatusTap, onWaTap, onDetailTap, onEditTap }: {
+function PropertyCard({ property, query, onStatusTap, onDetailTap, onEditTap }: {
   property: Property; query: string;
-  onStatusTap: () => void; onWaTap: () => void; onDetailTap: () => void; onEditTap: () => void;
+  onStatusTap: () => void; onDetailTap: () => void; onEditTap: () => void;
 }) {
   const statusColor = property.status === 'available' ? colors.success : property.status === 'sold' ? colors.error : colors.warning;
   return (
@@ -279,10 +279,6 @@ function PropertyCard({ property, query, onStatusTap, onWaTap, onDetailTap, onEd
         {property.location ? <View style={pc.meta}><Ionicons name="location-outline" size={13} color={colors.textSecondary} /><HL text={property.location} query={query} style={pc.metaText} /></View> : null}
       </View>
       <View style={pc.actionsRow}>
-        <TouchableOpacity style={pc.actionBtn} onPress={onWaTap}>
-          <Ionicons name="logo-whatsapp" size={18} color="#25D366" />
-          <Text style={[pc.actionText, { color: '#25D366' }]}>Share</Text>
-        </TouchableOpacity>
         <TouchableOpacity style={pc.actionBtn} onPress={onStatusTap}>
           <Ionicons name="checkmark-circle-outline" size={18} color={colors.primary} />
           <Text style={[pc.actionText, { color: colors.primary }]}>Status</Text>
@@ -805,7 +801,6 @@ export default function ExplorePropertiesScreen() {
                         property={item}
                         query={search}
                         onStatusTap={() => { setSelectedProp(item); setStatusModal(true); }}
-                        onWaTap={() => openWa(item)}
                         onDetailTap={() => navigation.navigate('PropertyDetail', { propertyId: item._id })}
                         onEditTap={() => navigation.navigate('AddProperty', { editId: item._id })}
                       />
@@ -835,7 +830,6 @@ export default function ExplorePropertiesScreen() {
                         property={item}
                         query={search}
                         onStatusTap={() => { setSelectedProp(item); setStatusModal(true); }}
-                        onWaTap={() => openWa(item)}
                         onDetailTap={() => navigation.navigate('PropertyDetail', { propertyId: item._id })}
                         onEditTap={() => navigation.navigate('AddProperty', { editId: item._id })}
                       />
@@ -862,7 +856,6 @@ export default function ExplorePropertiesScreen() {
                   property={item}
                   query={search}
                   onStatusTap={() => { setSelectedProp(item); setStatusModal(true); }}
-                  onWaTap={() => openWa(item)}
                   onDetailTap={() => navigation.navigate('PropertyDetail', { propertyId: item._id })}
                   onEditTap={() => navigation.navigate('AddProperty', { editId: item._id })}
                 />

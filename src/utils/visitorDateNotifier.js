@@ -29,6 +29,10 @@ const Lead = require('../models/Lead.model');
 const User = require('../models/User.model');
 const Notification = require('../models/Notification.model');
 const sendPushNotification = require('./sendPushNotification');
+const { visitAt, dueAt, parseDateParts, istToUtc } = require('./visitTime');
+
+// Leads without the field (legacy) are treated as 'scheduled'
+const ACTIVE_VISIT = { $nin: ['completed', 'cancelled'] };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -122,7 +126,14 @@ function parseVisitorTime(timeStr) {
 
 // ─── Core: recipients collect + notification bhejo ───────────────────────────
 
-async function dispatchNotification(lead, title, body) {
+async function dispatchNotification(lead, title, body, opts = {}) {
+  const {
+    audience = 'team',            // 'team' = admins + assigned employee, 'admins' = admins only
+    type = 'alert',               // Notification.type
+    data = {},                    // extra payload for deep-linking (leadId always added)
+    excludeUserId = null,         // don't notify the person who just did the action
+  } = opts;
+
   const admins = await User.find({
     tenantId: lead.tenantId,
     role: 'admin',
@@ -134,7 +145,7 @@ async function dispatchNotification(lead, title, body) {
     recipientMap.set(String(admin._id), admin);
   }
 
-  if (lead.assignedTo) {
+  if (audience === 'team' && lead.assignedTo) {
     const emp = await User.findOne({
       _id: lead.assignedTo,
       tenantId: lead.tenantId,
@@ -143,14 +154,17 @@ async function dispatchNotification(lead, title, body) {
     if (emp) recipientMap.set(String(emp._id), emp);
   }
 
+  if (excludeUserId) recipientMap.delete(String(excludeUserId));
+
   if (!recipientMap.size) {
     console.log(`[VisitorNotifier] No recipients found for lead "${lead.name}" — skip`);
     return;
   }
 
   const pushData = {
-    leadId: String(lead._id),
     type: 'visitor_date_reminder',
+    ...data,
+    leadId: String(lead._id),
   };
 
   const notifDocs = [...recipientMap.values()].map((u) => ({
@@ -158,8 +172,9 @@ async function dispatchNotification(lead, title, body) {
     user: u._id,
     title,
     message: body,
-    type: 'alert',
+    type,
     broadcast: false,
+    data: pushData,
   }));
 
   await Notification.insertMany(notifDocs);
@@ -186,6 +201,7 @@ async function sendEveNotifications() {
   const leads = await Lead.find({
     visitorDate: tomorrow,
     isDeleted: false,
+    visitStatus: ACTIVE_VISIT,
   }).select('_id name phone tenantId assignedTo visitorDate visitorTime').lean();
 
   if (!leads.length) {
@@ -198,7 +214,7 @@ async function sendEveNotifications() {
       const timeLabel = lead.visitorTime ? ` at ${lead.visitorTime}` : '';
       const title = `🔔 Visitor Tomorrow: ${lead.name}`;
       const body = `${lead.name} (${lead.phone}) is scheduled to visit tomorrow${timeLabel}.`;
-      await dispatchNotification(lead, title, body);
+      await dispatchNotification(lead, title, body, { type: 'info', data: { type: 'visit_reminder' } });
     } catch (err) {
       console.error(`[VisitorNotifier] Eve error for lead ${lead._id}:`, err.message);
     }
@@ -207,6 +223,52 @@ async function sendEveNotifications() {
 
 // ─── 2. Day-of scheduler — subah 6 AM IST pe chalta hai ─────────────────────
 
+/** Schedule the "2 hours before" push for ONE lead (used by the 6 AM job and after a reschedule to today). */
+function scheduleDayOfForLead(lead) {
+  const visitTime = visitAt(lead.visitorDate, lead.visitorTime);
+  if (!visitTime) {
+    console.log(`[VisitorNotifier] Could not parse visit date/time "${lead.visitorDate} ${lead.visitorTime}" for lead ${lead._id} — skip`);
+    return;
+  }
+
+  const notifyAt = visitTime.getTime() - (2 * 60 * 60 * 1000);
+  const delay = notifyAt - Date.now();
+  const notifyAtIST = new Date(notifyAt).toLocaleTimeString('en-IN', {
+    hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata',
+  });
+
+  if (delay <= 0) {
+    console.log(`[VisitorNotifier] 2hr window already passed for "${lead.name}" (was ${notifyAtIST} IST) — skip`);
+    return;
+  }
+
+  console.log(
+    `[VisitorNotifier] Scheduling day-of notif for "${lead.name}" ` +
+    `at ${notifyAtIST} IST (in ${Math.round(delay / 60000)} min)`
+  );
+
+  const scheduledDate = lead.visitorDate;
+  const scheduledTime = lead.visitorTime;
+
+  setTimeout(async () => {
+    try {
+      // Re-check: visit may have been cancelled / completed / rescheduled meanwhile
+      const fresh = await Lead.findById(lead._id)
+        .select('_id name phone tenantId assignedTo visitorDate visitorTime visitStatus isDeleted').lean();
+      if (!fresh || fresh.isDeleted) return;
+      if (['completed', 'cancelled'].includes(fresh.visitStatus)) return;
+      if (fresh.visitorDate !== scheduledDate || fresh.visitorTime !== scheduledTime) return;
+
+      console.log(`[VisitorNotifier] Firing day-of notif for "${fresh.name}"`);
+      const title = `🗓️ Visitor in 2 Hours: ${fresh.name}`;
+      const body = `${fresh.name} (${fresh.phone}) is visiting at ${fresh.visitorTime} today.`;
+      await dispatchNotification(fresh, title, body, { type: 'info', data: { type: 'visit_reminder' } });
+    } catch (err) {
+      console.error(`[VisitorNotifier] Day-of dispatch error for lead ${lead._id}:`, err.message);
+    }
+  }, delay);
+}
+
 async function scheduleDayOfNotifications() {
   const today = todayFormatted();
   console.log(`[VisitorNotifier] Day-of scheduler running — today = "${today}"`);
@@ -214,57 +276,73 @@ async function scheduleDayOfNotifications() {
   const leads = await Lead.find({
     visitorDate: today,
     isDeleted: false,
+    visitStatus: ACTIVE_VISIT,
     visitorTime: { $nin: ['', null] },
   }).select('_id name phone tenantId assignedTo visitorDate visitorTime').lean();
 
   console.log(`[VisitorNotifier] Leads found with visitorTime today: ${leads.length}`);
-  leads.forEach(l =>
-    console.log(`  → "${l.name}" | visitorDate: "${l.visitorDate}" | visitorTime: "${l.visitorTime}"`)
-  );
+  for (const lead of leads) {
+    try { scheduleDayOfForLead(lead); }
+    catch (err) { console.error(`[VisitorNotifier] Day-of schedule error for lead ${lead._id}:`, err.message); }
+  }
+}
 
-  if (!leads.length) return;
+// ─── 3. "Did the visit happen?" — asks the team to update the visit ─────────
+// Runs every 10 min. A visit becomes "awaiting update" 30 min after its time
+// (7 PM IST if it has no time). One push at that moment + ONE nudge next
+// morning 9 AM IST. Only looks at today/yesterday, so old legacy visits never
+// trigger a flood of notifications.
+
+async function sendAwaitingUpdateNotifications() {
+  const dates = [daysFromNowFormatted(0), daysFromNowFormatted(-1)];
+  const leads = await Lead.find({
+    visitorDate: { $in: dates },
+    isDeleted: false,
+    visitStatus: ACTIVE_VISIT,
+  }).select('_id name phone tenantId assignedTo visitorDate visitorTime visitAwaitingNotifiedAt visitAwaitingRemindedAt').lean();
 
   const now = Date.now();
 
   for (const lead of leads) {
     try {
-      const visitTime = parseVisitorTime(lead.visitorTime);
-      if (!visitTime) {
-        console.log(`[VisitorNotifier] Could not parse visitorTime "${lead.visitorTime}" for lead ${lead._id} — skip`);
-        continue;
+      const due = dueAt(lead.visitorDate, lead.visitorTime);
+      if (!due || now < due.getTime()) continue;
+      if (now - due.getTime() > 36 * 3600 * 1000) continue;
+
+      const timeLabel = lead.visitorTime ? ` (${lead.visitorTime})` : '';
+      const baseData = { type: 'visit_update_needed', action: 'update' };
+
+      if (!lead.visitAwaitingNotifiedAt) {
+        // atomic claim — avoids double sends if two instances run the cron
+        const claimed = await Lead.updateOne(
+          { _id: lead._id, visitAwaitingNotifiedAt: null },
+          { $set: { visitAwaitingNotifiedAt: new Date() } }
+        );
+        if (!claimed.modifiedCount) continue;
+        await dispatchNotification(
+          lead,
+          `Visit update needed: ${lead.name}`,
+          `Did the visit${timeLabel} happen?`,
+          { type: 'warning', data: baseData }
+        );
+      } else if (!lead.visitAwaitingRemindedAt) {
+        const dp = parseDateParts(lead.visitorDate);
+        const nudgeAt = istToUtc(dp.y, dp.m, dp.d + 1, 9, 0).getTime();
+        if (now < nudgeAt) continue;
+        const claimed = await Lead.updateOne(
+          { _id: lead._id, visitAwaitingRemindedAt: null },
+          { $set: { visitAwaitingRemindedAt: new Date() } }
+        );
+        if (!claimed.modifiedCount) continue;
+        await dispatchNotification(
+          lead,
+          `Still pending: ${lead.name}'s visit`,
+          `Yesterday's visit${timeLabel} has no update yet. Did it happen?`,
+          { type: 'alert', data: baseData }
+        );
       }
-
-      // 2 ghante pehle
-      const notifyAt = visitTime.getTime() - (2 * 60 * 60 * 1000);
-      const delay = notifyAt - now;
-
-      const notifyAtIST = new Date(notifyAt).toLocaleTimeString('en-IN', {
-        hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata',
-      });
-
-      if (delay <= 0) {
-        console.log(`[VisitorNotifier] 2hr window already passed for "${lead.name}" (was ${notifyAtIST} IST) — skip`);
-        continue;
-      }
-
-      console.log(
-        `[VisitorNotifier] Scheduling day-of notif for "${lead.name}" ` +
-        `at ${notifyAtIST} IST (in ${Math.round(delay / 60000)} min)`
-      );
-
-      setTimeout(async () => {
-        try {
-          console.log(`[VisitorNotifier] Firing day-of notif for "${lead.name}"`);
-          const title = `🗓️ Visitor in 2 Hours: ${lead.name}`;
-          const body = `${lead.name} (${lead.phone}) is visiting at ${lead.visitorTime} today.`;
-          await dispatchNotification(lead, title, body);
-        } catch (err) {
-          console.error(`[VisitorNotifier] Day-of dispatch error for lead ${lead._id}:`, err.message);
-        }
-      }, delay);
-
     } catch (err) {
-      console.error(`[VisitorNotifier] Day-of schedule error for lead ${lead._id}:`, err.message);
+      console.error(`[VisitorNotifier] Awaiting-update error for lead ${lead._id}:`, err.message);
     }
   }
 }
@@ -282,7 +360,16 @@ function startVisitorDateNotifier() {
     await scheduleDayOfNotifications();
   }, { timezone: 'UTC' });
 
-  console.log('[VisitorNotifier] Eve (8 PM IST) & Day-of scheduler (6 AM IST) crons registered');
+  // ── 3. AWAITING-UPDATE CHECK — every 10 minutes ──────────────────────────
+  cron.schedule('*/10 * * * *', async () => {
+    try { await sendAwaitingUpdateNotifications(); }
+    catch (err) { console.error('[VisitorNotifier] Awaiting-update cron error:', err.message); }
+  }, { timezone: 'UTC' });
+
+  console.log('[VisitorNotifier] Eve (8 PM IST), Day-of (6 AM IST) & Awaiting-update (10 min) crons registered');
 }
 
-module.exports = { startVisitorDateNotifier, scheduleDayOfNotifications, sendEveNotifications };
+module.exports = {
+  startVisitorDateNotifier, scheduleDayOfNotifications, sendEveNotifications,
+  sendAwaitingUpdateNotifications, scheduleDayOfForLead, dispatchNotification,
+};

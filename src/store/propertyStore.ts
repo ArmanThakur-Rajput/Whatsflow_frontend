@@ -2,6 +2,14 @@ import { create } from 'zustand';
 import axiosInstance from '../api/axiosInstance';
 import { cacheProperties, getCachedProperties, getCachedProperty } from '../offline/offlineRepository';
 
+export interface PropertyDocFile {
+  _id: string;
+  name: string;
+  mimeType?: string;
+  size?: number;
+  uploadedAt?: string;
+}
+
 export interface Property {
   _id: string;
   projectName: string;
@@ -44,6 +52,7 @@ export interface Property {
   possession?: 'Ready to Move' | 'Under Construction' | '';
   possessionDate?: string;
   documents?: string[];
+  documentFiles?: PropertyDocFile[];
   maintenance?: string;
   shareToken?: string;
   shareTokenExpiry?: string;
@@ -65,12 +74,14 @@ interface PropertyStore {
 
   fetchProperties: (filters?: Record<string, string>) => Promise<void>;
   fetchStats: () => Promise<void>;
-  createProperty: (data: Partial<Property>) => Promise<void>;
+  createProperty: (data: Partial<Property>) => Promise<Property | undefined>;
   updateProperty: (id: string, data: Partial<Property>) => Promise<void>;
   deleteProperty: (id: string) => Promise<void>;
   setPropertyStatus: (id: string, status: 'available' | 'sold' | 'rented') => Promise<void>;
   uploadPhotos: (id: string, files: any[]) => Promise<void>;
   deletePhoto: (id: string, url: string) => Promise<void>;
+  uploadDocuments: (id: string, files: { uri: string; name: string; type: string }[]) => Promise<PropertyDocFile[]>;
+  deleteDocument: (id: string, docId: string) => Promise<PropertyDocFile[]>;
   getPropertyById: (id: string) => Promise<Property>;
   exportCSV: (filters?: Record<string, string>) => Promise<string>;
   createShareLink: (id: string) => Promise<{ url: string; expiresAt: string }>;
@@ -120,9 +131,10 @@ export const usePropertyStore = create<PropertyStore>((set, get) => ({
 
   createProperty: async (data) => {
     try {
-      await axiosInstance.post('/property-crm/properties', data);
+      const res = await axiosInstance.post('/property-crm/properties', data);
       await get().fetchProperties();
       await get().fetchStats();
+      return (res.data?.property || undefined) as Property | undefined;
     } catch (err: any) {
       throw err;
     }
@@ -177,6 +189,24 @@ export const usePropertyStore = create<PropertyStore>((set, get) => ({
     } catch (err: any) {
       throw err;
     }
+  },
+
+  // Private documents (max 5 MB each) — never part of the public share page
+  uploadDocuments: async (id, files) => {
+    const form = new FormData();
+    files.forEach((f) => form.append('documents', f as any));
+    const res = await axiosInstance.post(`/property-crm/properties/${id}/documents`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 180000, // larger uploads on slow networks
+    });
+    await get().fetchProperties();
+    return res.data.documentFiles as PropertyDocFile[];
+  },
+
+  deleteDocument: async (id, docId) => {
+    const res = await axiosInstance.delete(`/property-crm/properties/${id}/documents/${docId}`);
+    await get().fetchProperties();
+    return res.data.documentFiles as PropertyDocFile[];
   },
 
   getPropertyById: async (id: string): Promise<Property> => {

@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { storage } from '../utils/storage';
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL || "https://whatsapp-lead-whatsflow20backend.ndna0p.easypanel.host/api";
+const BASE_URL =  "https://whatsflow.kinpropertymanagement.com/api";
 
 const axiosInstance = axios.create({
   baseURL: BASE_URL,

@@ -55,6 +55,8 @@ function normalizePrice(raw: string): string {
 
 // ─── CSV price normalizer ─────────────────────────────────────────────────────
 function normalizePriceInCsv(csvText: string): string {
+  // Excel "CSV UTF-8" adds a BOM that breaks the first header (projectName) on the server
+  csvText = csvText.replace(/^\uFEFF/, '');
   const lines = csvText.split(/\r?\n/);
   if (lines.length < 2) return csvText;
 
@@ -128,6 +130,30 @@ function ResultCard({ summary }: { summary: ImportSummary }) {
   );
 }
 
+
+// ─── Properties template (built in the app, so it is always a proper CSV) ─────
+// Columns match the existing backend import exactly. First 8 are required.
+const PROPERTY_TEMPLATE_HEADERS = [
+  'projectName', 'propertyType', 'location', 'price', 'sanction', 'parking', 'water', 'floor',
+  'intent', 'flatConfig', 'plotArea', 'carpetArea', 'buildupArea', 'address', 'amenities', 'notes', 'ownerName', 'ownerPhone',
+];
+const PROPERTY_TEMPLATE_ROWS: string[][] = [
+  // Flat
+  ['Sunrise Heights', 'Flat', 'Baner, Pune', '8500000', 'Yes', 'Covered', 'Municipal Corporation', '3',
+    'buy', '2BHK', '', '650', '780', '', 'Gym; Swimming Pool; Security', 'Corner flat', 'Rahul Sharma', '9876543210'],
+  // Shop
+  ['City Plaza', 'Shop', 'Wakad, Pune', '4500000', 'Yes', 'Open', 'Municipal Corporation', 'Ground',
+    'buy', '', '', '300', '350', '', '', '', '', ''],
+  // Plot
+  ['Green Valley Plot', 'Plot', 'Hinjewadi, Pune', '6000000', 'No', 'None', 'Boring', '',
+    'buy', '', '1200', '', '', '', '', '', '', ''],
+];
+const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+const buildPropertyTemplateCsv = () =>
+  [PROPERTY_TEMPLATE_HEADERS, ...PROPERTY_TEMPLATE_ROWS]
+    .map((r) => r.map(csvCell).join(','))
+    .join('\r\n');
+
 // ─── Shared import/export panel ────────────────────────────────────────────────
 function ImportPanel({
   type,
@@ -148,7 +174,45 @@ function ImportPanel({
   const templateName = type === 'leads' ? 'leads_template.csv' : 'properties_template.csv';
   const entityLabel = type === 'leads' ? 'Leads' : 'Properties';
 
+  // Properties: template is generated here (the server template was broken)
+  const handleDownloadPropertyTemplate = async () => {
+    setDownloading(true);
+    try {
+      const csv = buildPropertyTemplateCsv();
+      if (Platform.OS === 'web') {
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = templateName;
+        document.body.appendChild(anchor);
+        anchor.click();
+        document.body.removeChild(anchor);
+        URL.revokeObjectURL(objectUrl);
+        Toast.show({ type: 'success', text1: 'Template downloaded!' });
+      } else {
+        const FileSystem = await import('expo-file-system/legacy');
+        const fileUri = FileSystem.cacheDirectory + templateName;
+        await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(fileUri, {
+            mimeType: 'text/csv',
+            dialogTitle: `Save ${entityLabel} Template`,
+            UTI: 'public.comma-separated-values-text',
+          });
+        } else {
+          Toast.show({ type: 'success', text1: 'Template saved!' });
+        }
+      }
+    } catch (err: any) {
+      Toast.show({ type: 'error', text1: 'Template failed', text2: err?.message || 'Something went wrong' });
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const handleDownloadTemplate = async () => {
+    if (type === 'properties') return handleDownloadPropertyTemplate();
     setDownloading(true);
     try {
       const { storage } = await import('../../utils/storage');
@@ -328,7 +392,7 @@ function ImportPanel({
 
   const tipText = type === 'leads'
     ? 'Duplicate phone numbers and invalid values will be skipped automatically.'
-    : 'CSV contains only the core required property fields. Use exact values: propertyType = Flat / Shop / Plot; sanction = Yes / No; parking = Open / Covered / None; water = Municipal Corporation / Gram Panchayat / Tanker / Boring.\n\n• Flat rows also need flatConfig (1RK, 1BHK, 2BHK, 3BHK, 4BHK, 4BHK+).\n• Plot rows also need plotArea (in sqft).\n• intent is optional; if blank, the backend uses buy.\n• Duplicate project name + location + type rows are skipped.';
+    : 'Template mein 3 example rows hain (Flat, Shop, Plot). Import se pehle unhe DELETE karo ya unke upar apna data likho, warna wo bhi import ho jayengi.\n\nPehle 8 columns zaroori hain:\n• projectName: society/project ka naam\n• propertyType: Flat / Shop / Plot\n• location: jaise Baner, Pune\n• price: sirf number, jaise 8500000\n• sanction: Yes / No\n• parking: Open / Covered / None\n• water: Municipal Corporation / Gram Panchayat / Tanker / Boring\n• floor: Ground, 1, 2, 3 … (Plot ho to khali chhod do)\n\nBaaki columns optional hain:\n• intent: buy ya rent (khali ho to buy)\n• flatConfig: Flat ke liye zaroori — 1RK, 1BHK, 2BHK, 3BHK, 4BHK, 4BHK+\n• plotArea: Plot ke liye zaroori (sqft)\n• amenities: semicolon se alag karo, jaise Gym; Security\n\nExcel se save karte waqt "CSV (Comma delimited)" chuno. Same name + location + type wali rows skip hoti hain.';
 
   return (
     <View style={styles.panelContent}>
@@ -338,7 +402,7 @@ function ImportPanel({
         <View style={styles.stepBody}>
           <Text style={styles.stepTitle}>Download Template</Text>
           <Text style={styles.stepDesc}>
-            Download the backend-compatible CSV template with only the required property columns.
+            Template mein pehli row column ke naam (headers) hai, uske neeche Flat, Shop aur Plot ki example rows hain.
           </Text>
           <TouchableOpacity
             style={[styles.btn, styles.btnOutline, downloading && styles.btnDisabled]}
@@ -357,7 +421,7 @@ function ImportPanel({
         <View style={styles.stepBody}>
           <Text style={styles.stepTitle}>Fill in Your Data</Text>
           <Text style={styles.stepDesc}>
-            Open the template in Excel or Google Sheets. Fill each row with data. Do not change the column headers.
+            Excel ya Google Sheets mein kholo. Pehli row (headers) mat badlo. Example rows delete karo aur har property ke liye ek nayi row bharo.
           </Text>
           <View style={styles.tipBox}>
             <Ionicons name="information-circle-outline" size={16} color={colors.primary} />

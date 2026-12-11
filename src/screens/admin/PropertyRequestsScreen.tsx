@@ -1,15 +1,80 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Modal, RefreshControl,
-  SafeAreaView, ScrollView, StatusBar, StyleSheet, Text,
-  TextInput, TouchableOpacity, View,
+  ActivityIndicator,
+  FlatList,
+  Modal,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import axiosInstance from '../../api/axiosInstance';
 
+// ── Colors ──────────────────────────────────────────────────────────────────
+const C = {
+  blue: '#2157C9',
+  blueDark: '#1947A9',
+  blueLight: '#EEF4FF',
+  green: '#16A34A',
+  greenLight: '#DCFCE7',
+  amber: '#D97706',
+  amberLight: '#FEF9C3',
+  red: '#DC2626',
+  redLight: '#FEE2E2',
+  ink: '#0F172A',
+  inkMid: '#334155',
+  inkSoft: '#64748B',
+  inkFaint: '#94A3B8',
+  border: '#E2E8F0',
+  surface: '#F8FAFC',
+  white: '#FFFFFF',
+};
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** ISO date → IST: "28 Oct 2026 · 3:45 PM" */
+function formatIST(iso?: string): string {
+  if (!iso) return '';
+  try {
+    const d = new Date(new Date(iso).getTime() + 5.5 * 60 * 60 * 1000);
+    let h = d.getUTCHours();
+    const m = String(d.getUTCMinutes()).padStart(2, '0');
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()} · ${h}:${m} ${ampm}`;
+  } catch {
+    return '';
+  }
+}
+
+function bhkLabel(v?: string | number): string {
+  if (!v) return '';
+  const s = String(v).trim();
+  return s.toLowerCase().includes('bhk') ? s : `${s} BHK`;
+}
+
+function budgetLabel(v?: string | number): string {
+  if (v === undefined || v === null || v === '') return '';
+  const s = String(v).trim();
+  const num = Number(s.replace(/[₹,\s]/g, ''));
+  if (isNaN(num)) return s;
+  if (num >= 10000000) return `₹${(num / 10000000).toFixed(2)} Cr`;
+  if (num >= 100000) return `₹${(num / 100000).toFixed(1)} L`;
+  return `₹${num.toLocaleString('en-IN')}`;
+}
+
+// ── Types ───────────────────────────────────────────────────────────────────
 type PropertyRequest = {
   _id?: string;
   id?: string;
@@ -24,252 +89,256 @@ type PropertyRequest = {
   propertyType?: string;
   notes?: string;
   createdAt?: string;
+  customerName?: string;
+  customerPhone?: string;
+  minBudget?: string | number;
+  maxBudget?: string | number;
+  possession?: string;
+  floor?: string;
+  facing?: string;
+  parking?: string;
+  furnishing?: string;
 };
 
-type EditDraft = {
-  location: string;
-  bhk: string;
-  budget: string;
-  society: string;
-  propertyType: string;
-  notes: string;
-};
-
-const BLUE = '#2157C9';
-
-// ─── Edit Modal ───────────────────────────────────────────────────────────────
-function EditModal({
-  visible,
-  item,
-  onClose,
-  onSave,
-  saving,
+// ── Info block (outside component so it doesn't remount on every render) ────
+function InfoBlock({
+  icon,
+  label,
+  value,
+  accent = C.blue,
+  width,
 }: {
-  visible: boolean;
-  item: PropertyRequest | null;
-  onClose: () => void;
-  onSave: (draft: EditDraft & { markComplete: boolean }) => void;
-  saving: boolean;
+  icon: string;
+  label: string;
+  value?: string | number;
+  accent?: string;
+  width: number | string;
 }) {
-  const [draft, setDraft] = useState<EditDraft>({
-    location: '', bhk: '', budget: '', society: '', propertyType: '', notes: '',
-  });
-  const [markComplete, setMarkComplete] = useState(false);
-
-  useEffect(() => {
-    if (item) {
-      setDraft({
-        location: item.location || '',
-        bhk: String(item.bhk ?? ''),
-        budget: String(item.budget ?? item.price ?? ''),
-        society: item.society || '',
-        propertyType: item.propertyType || '',
-        notes: (item as any).notes || '',
-      });
-      setMarkComplete(false);
-    }
-  }, [item]);
-
-  const Field = ({
-    label, field, placeholder, keyboardType = 'default',
-  }: {
-    label: string;
-    field: keyof EditDraft;
-    placeholder?: string;
-    keyboardType?: any;
-  }) => (
-    <View style={ms.field}>
-      <Text style={ms.label}>{label}</Text>
-      <TextInput
-        style={ms.input}
-        value={draft[field]}
-        placeholder={placeholder || label}
-        placeholderTextColor="#94A3B8"
-        keyboardType={keyboardType}
-        onChangeText={(v) => setDraft((d) => ({ ...d, [field]: v }))}
-      />
+  if (value === undefined || value === null || String(value).trim() === '') return null;
+  return (
+    <View style={[ds.block, { width: width as any }]}>
+      <View style={[ds.blockIcon, { backgroundColor: accent + '22' }]}>
+        <Ionicons name={icon as any} size={14} color={accent} />
+      </View>
+      <Text style={ds.blockLabel}>{label}</Text>
+      <Text style={ds.blockValue} numberOfLines={3}>
+        {String(value)}
+      </Text>
     </View>
   );
-
-  return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={ms.backdrop}>
-        <View style={ms.sheet}>
-          {/* Header */}
-          <View style={ms.sheetHeader}>
-            <Text style={ms.sheetTitle}>Edit Request</Text>
-            <TouchableOpacity onPress={onClose} style={ms.closeBtn}>
-              <Ionicons name="close" size={22} color="#64748B" />
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 20 }}>
-            <Field label="Society / Project" field="society" placeholder="e.g. Sunshine Heights" />
-            <Field label="Location / Area" field="location" placeholder="e.g. Pune, Kothrud" />
-            <Field label="BHK Config" field="bhk" placeholder="e.g. 2BHK" />
-            <Field label="Budget (₹)" field="budget" placeholder="e.g. 45 Lakh" keyboardType="default" />
-            <Field label="Property Type" field="propertyType" placeholder="Flat / Shop / Plot" />
-            <Field label="Notes" field="notes" placeholder="Any extra details…" />
-
-            {/* Mark complete toggle */}
-            <TouchableOpacity
-              style={ms.completeRow}
-              onPress={() => setMarkComplete((v) => !v)}
-              activeOpacity={0.8}
-            >
-              <View style={[ms.checkbox, markComplete && ms.checkboxChecked]}>
-                {markComplete && <Ionicons name="checkmark" size={14} color="#fff" />}
-              </View>
-              <Text style={ms.completeLabel}>Mark as Complete & Remove from list</Text>
-            </TouchableOpacity>
-          </ScrollView>
-
-          {/* Footer buttons */}
-          <View style={ms.footer}>
-            <TouchableOpacity style={ms.cancelBtn} onPress={onClose} disabled={saving}>
-              <Text style={ms.cancelText}>Cancel</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[ms.saveBtn, saving && { opacity: 0.6 }]}
-              onPress={() => onSave({ ...draft, markComplete })}
-              disabled={saving}
-            >
-              {saving ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <>
-                  <Ionicons name="checkmark" size={16} color="#fff" />
-                  <Text style={ms.saveText}>Save</Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-    </Modal>
-  );
 }
 
-// ─── Detail Modal (read-only) ─────────────────────────────────────────────────
-function DetailModal({
+// ── Detail bottom sheet ─────────────────────────────────────────────────────
+function DetailSheet({
   visible,
   item,
   onClose,
-  onEdit,
+  onComplete,
 }: {
   visible: boolean;
   item: PropertyRequest | null;
   onClose: () => void;
-  onEdit: () => void;
+  onComplete: (item: PropertyRequest) => void;
 }) {
+  const { width: winW, height: winH } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+
   if (!item) return null;
-  const Row = ({ icon, label, value }: { icon: string; label: string; value?: string | number }) => {
-    if (!value && value !== 0) return null;
-    return (
-      <View style={ds.row}>
-        <View style={ds.iconWrap}>
-          <Ionicons name={icon as any} size={16} color={BLUE} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={ds.rowLabel}>{label}</Text>
-          <Text style={ds.rowValue}>{String(value)}</Text>
-        </View>
-      </View>
-    );
-  };
+
+  const isPending = !item.status || item.status.toLowerCase() === 'pending';
+  const budget = item.budget ?? item.price;
+
+  // Grid sizing
+  const sheetW = Math.min(winW, 720);
+  const GAP = 10;
+  const PAD = 16;
+  const cols = sheetW >= 560 ? 3 : 2;
+  const colW = Math.floor((sheetW - PAD * 2 - GAP * (cols - 1)) / cols);
+
+  const heroTitle =
+    [
+      item.bhk ? bhkLabel(item.bhk) : null,
+      item.propertyType || null,
+      item.society || item.location ? `in ${item.society || item.location}` : null,
+    ]
+      .filter(Boolean)
+      .join(' ') || 'Property Request';
+
+  const budgetRange =
+    item.minBudget || item.maxBudget
+      ? [
+          item.minBudget ? budgetLabel(item.minBudget) : null,
+          item.maxBudget ? budgetLabel(item.maxBudget) : null,
+        ]
+          .filter(Boolean)
+          .join(' – ')
+      : '';
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
       <View style={ds.backdrop}>
-        <View style={ds.sheet}>
-          {/* Handle */}
+        <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
+
+        <View
+          style={[
+            ds.sheet,
+            {
+              width: sheetW,
+              maxHeight: Math.min(winH * 0.9, 900),
+              paddingBottom: Math.max(insets.bottom, 12),
+            },
+          ]}
+        >
           <View style={ds.handle} />
-          {/* Header */}
-          <View style={ds.header}>
-            <View style={ds.headerLeft}>
-              <View style={ds.headerIcon}>
-                <Ionicons name="clipboard-outline" size={20} color={BLUE} />
-              </View>
-              <View>
-                <Text style={ds.title} numberOfLines={2}>
-                  {item.society || item.location || 'Property Request'}
-                </Text>
-                <Text style={ds.reqId}>ID: {item.requestId}</Text>
-              </View>
+
+          {/* Header: status + close */}
+          <View style={ds.sheetHeader}>
+            <View
+              style={[
+                ds.statusPill,
+                { backgroundColor: isPending ? C.amberLight : C.greenLight },
+              ]}
+            >
+              <View
+                style={[ds.statusDot, { backgroundColor: isPending ? C.amber : C.green }]}
+              />
+              <Text style={[ds.statusText, { color: isPending ? '#92400E' : '#166534' }]}>
+                {isPending ? 'Pending' : 'Completed'}
+              </Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={ds.closeBtn}>
-              <Ionicons name="close" size={20} color="#64748B" />
+
+            <TouchableOpacity
+              onPress={onClose}
+              style={ds.closeBtn}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <Ionicons name="close" size={18} color={C.inkSoft} />
             </TouchableOpacity>
           </View>
 
-          {/* Status badge */}
-          <View style={ds.statusWrap}>
-            <View style={[ds.statusBadge, { backgroundColor: item.status === 'pending' ? '#FEF9C3' : '#DCFCE7' }]}>
-              <View style={[ds.statusDot, { backgroundColor: item.status === 'pending' ? '#D97706' : '#16A34A' }]} />
-              <Text style={[ds.statusText, { color: item.status === 'pending' ? '#92400E' : '#166534' }]}>
-                {(item.status || 'pending').charAt(0).toUpperCase() + (item.status || 'pending').slice(1)}
+          {/* Hero */}
+          <View style={ds.hero}>
+            <View style={ds.heroIcon}>
+              <Ionicons name="home-outline" size={22} color={C.blue} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={ds.heroTitle} numberOfLines={3}>
+                {heroTitle}
               </Text>
+              {!!budget && <Text style={ds.heroBudget}>Budget: {budgetLabel(budget)}</Text>}
+              <Text style={ds.heroId}>Req #{item.requestId}</Text>
             </View>
           </View>
 
-          <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={ds.scrollContent}
+          >
             <View style={ds.section}>
-              <Text style={ds.sectionTitle}>Request Details</Text>
-              <Row icon="business-outline"      label="Society / Project" value={item.society} />
-              <Row icon="location-outline"      label="Location / Area"   value={item.location} />
-              <Row icon="home-outline"          label="BHK Config"        value={item.bhk} />
-              <Row icon="cash-outline"          label="Budget"            value={item.budget ?? item.price} />
-              <Row icon="layers-outline"        label="Property Type"     value={item.propertyType} />
-              <Row icon="document-text-outline" label="Notes"             value={(item as any).notes} />
-              {item.createdAt && (
-                <Row icon="time-outline" label="Requested On"
-                  value={new Date(item.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                />
-              )}
+              <Text style={ds.sectionLabel}>What they're looking for</Text>
+              <View style={ds.grid}>
+                <InfoBlock width={colW} icon="home-outline" label="BHK" value={bhkLabel(item.bhk)} />
+                <InfoBlock width={colW} icon="layers-outline" label="Type" value={item.propertyType} />
+                <InfoBlock width={colW} icon="cash-outline" label="Budget" value={budgetLabel(budget)} accent={C.green} />
+                <InfoBlock width={colW} icon="location-outline" label="Location" value={item.location} />
+                <InfoBlock width={colW} icon="business-outline" label="Project / Society" value={item.society} />
+                <InfoBlock width={colW} icon="bar-chart-outline" label="Budget Range" value={budgetRange} accent={C.green} />
+                <InfoBlock width={colW} icon="cube-outline" label="Possession" value={item.possession} accent={C.inkSoft} />
+                <InfoBlock width={colW} icon="layers-outline" label="Floor Pref." value={item.floor} accent={C.inkSoft} />
+                <InfoBlock width={colW} icon="compass-outline" label="Facing" value={item.facing} accent={C.inkSoft} />
+                <InfoBlock width={colW} icon="car-outline" label="Parking" value={item.parking} accent={C.inkSoft} />
+                <InfoBlock width={colW} icon="bed-outline" label="Furnishing" value={item.furnishing} accent={C.inkSoft} />
+              </View>
+            </View>
+
+            {!!item.notes && (
+              <View style={ds.section}>
+                <Text style={ds.sectionLabel}>Additional notes</Text>
+                <View style={ds.notesBox}>
+                  <Ionicons
+                    name="chatbubble-ellipses-outline"
+                    size={14}
+                    color={C.inkSoft}
+                    style={{ marginTop: 2 }}
+                  />
+                  <Text style={ds.notesText}>{item.notes}</Text>
+                </View>
+              </View>
+            )}
+
+            {!!(item.customerName || item.customerPhone) && (
+              <View style={ds.section}>
+                <Text style={ds.sectionLabel}>Customer</Text>
+                <View style={ds.grid}>
+                  <InfoBlock width={colW} icon="person-outline" label="Name" value={item.customerName} />
+                  <InfoBlock width={colW} icon="call-outline" label="Phone" value={item.customerPhone} />
+                </View>
+              </View>
+            )}
+
+            <View style={ds.section}>
+              <Text style={ds.sectionLabel}>Request info</Text>
+              <View style={ds.metaRow}>
+                <Ionicons name="time-outline" size={14} color={C.inkFaint} />
+                <Text style={ds.metaText}>
+                  {item.createdAt ? formatIST(item.createdAt) : 'Time unavailable'}
+                </Text>
+              </View>
             </View>
           </ScrollView>
 
-          {/* Footer — Edit button */}
-          <View style={ds.footer}>
-            <TouchableOpacity style={ds.editBtn} onPress={onEdit}>
-              <Ionicons name="pencil-outline" size={17} color="#fff" />
-              <Text style={ds.editBtnText}>Edit Request</Text>
-            </TouchableOpacity>
-          </View>
+          {isPending && (
+            <View style={ds.footer}>
+              <TouchableOpacity
+                style={ds.completeBtn}
+                activeOpacity={0.85}
+                onPress={() => onComplete(item)}
+              >
+                <Ionicons name="checkmark-circle" size={20} color="#fff" />
+                <Text style={ds.completeBtnText}>Mark as Complete</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       </View>
     </Modal>
   );
 }
 
-// ─── Main Screen ──────────────────────────────────────────────────────────────
+// ── Main screen ─────────────────────────────────────────────────────────────
 export default function PropertyRequestsScreen() {
   const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
+  const { width: winW } = useWindowDimensions();
+
   const [requests, setRequests] = useState<PropertyRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
-  // Edit modal state
-  const [editItem, setEditItem] = useState<PropertyRequest | null>(null);
-  const [editVisible, setEditVisible] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  // Detail modal state
   const [detailItem, setDetailItem] = useState<PropertyRequest | null>(null);
   const [detailVisible, setDetailVisible] = useState(false);
 
   const loadRequests = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true); else setLoading(true);
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
     setError('');
     try {
       const response = await axiosInstance.get('/property-requests?status=pending');
       const payload = response.data;
       const rows = Array.isArray(payload)
         ? payload
-        : (payload?.data ?? payload?.requests ?? payload?.items ?? []);
+        : payload?.data ?? payload?.requests ?? payload?.items ?? [];
       if (!Array.isArray(rows)) throw new Error('Unexpected response from server');
-      setRequests(rows.filter((r: PropertyRequest) => String(r.status ?? '').toLowerCase() === 'pending'));
+      setRequests(
+        rows.filter((r: PropertyRequest) => String(r.status ?? '').toLowerCase() === 'pending'),
+      );
     } catch (e: any) {
       setError(e?.response?.data?.message || e?.message || 'Failed to load requests');
     } finally {
@@ -278,295 +347,502 @@ export default function PropertyRequestsScreen() {
     }
   }, []);
 
-  useEffect(() => { loadRequests(); }, [loadRequests]);
+  useEffect(() => {
+    loadRequests();
+  }, [loadRequests]);
 
-  // Open edit modal
-  const openEdit = (item: PropertyRequest) => {
-    setEditItem(item);
-    setEditVisible(true);
-  };
-
-  // Save edit (PATCH /api/property-requests/:requestId)
-  const handleSave = async (draft: EditDraft & { markComplete: boolean }) => {
-    if (!editItem?.requestId) return;
-    setSaving(true);
-    try {
-      const body: Record<string, any> = {
-        location:     draft.location   || undefined,
-        bhk:          draft.bhk        || undefined,
-        budget:       draft.budget     || undefined,
-        society:      draft.society    || undefined,
-        propertyType: draft.propertyType || undefined,
-        notes:        draft.notes      || undefined,
-      };
-      if (draft.markComplete) body.status = 'complete';
-
-      await axiosInstance.patch(
-        `/property-requests/${encodeURIComponent(editItem.requestId)}`,
-        body
-      );
-
-      if (draft.markComplete) {
-        // Remove from list
-        setRequests((cur) => cur.filter((r) => r.requestId !== editItem.requestId));
-        Toast.show({ type: 'success', text1: 'Request marked complete ✓' });
-      } else {
-        // Refresh
-        await loadRequests();
-        Toast.show({ type: 'success', text1: 'Request updated ✓' });
-      }
-      setEditVisible(false);
-    } catch (e: any) {
-      Toast.show({
-        type: 'error',
-        text1: 'Could not save',
-        text2: e?.response?.data?.message || e?.message || 'Please try again.',
-      });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Quick complete (tick button)
-  const quickComplete = (item: PropertyRequest) => {
+  const quickComplete = useCallback((item: PropertyRequest) => {
     if (!item.requestId) {
       Toast.show({ type: 'error', text1: 'Request ID missing' });
       return;
     }
-    Alert.alert('Mark as complete?', 'This request will be removed from the pending list.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Complete', onPress: async () => {
-          try {
-            await axiosInstance.patch(`/property-requests/${encodeURIComponent(item.requestId)}/complete`);
-            setRequests((cur) => cur.filter((r) => r.requestId !== item.requestId));
-            Toast.show({ type: 'success', text1: 'Request completed ✓' });
-          } catch (e: any) {
-            Toast.show({ type: 'error', text1: 'Error', text2: e?.response?.data?.message || e?.message });
-          }
-        },
-      },
-    ]);
+    (async () => {
+      try {
+        await axiosInstance.patch(
+          `/property-requests/${encodeURIComponent(item.requestId)}/complete`,
+        );
+        setRequests(cur => cur.filter(r => r.requestId !== item.requestId));
+        setDetailVisible(false);
+        Toast.show({ type: 'success', text1: 'Marked as complete ✓' });
+      } catch (e: any) {
+        Toast.show({
+          type: 'error',
+          text1: 'Could not complete',
+          text2: e?.response?.data?.message || e?.message,
+        });
+      }
+    })();
+  }, []);
+
+  // ── Card ──
+  const renderItem = ({ item }: { item: PropertyRequest }) => {
+    const budget = item.budget ?? item.price;
+    const time = item.createdAt ? formatIST(item.createdAt) : '';
+    const title =
+      [item.bhk ? bhkLabel(item.bhk) : null, item.propertyType || null]
+        .filter(Boolean)
+        .join(' ') ||
+      item.society ||
+      item.location ||
+      'Property Request';
+
+    return (
+      <TouchableOpacity
+        style={s.card}
+        activeOpacity={0.88}
+        onPress={() => {
+          setDetailItem(item);
+          setDetailVisible(true);
+        }}
+      >
+        <View style={s.accent} />
+        <View style={s.cardInner}>
+          <View style={s.cardTop}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.cardTitle} numberOfLines={2}>
+                {title}
+              </Text>
+              {!!(item.society || item.location) && (
+                <View style={s.locRow}>
+                  <Ionicons name="location-outline" size={12} color={C.inkFaint} />
+                  <Text style={s.locText} numberOfLines={1}>
+                    {[item.society, item.location].filter(Boolean).join(', ')}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            <TouchableOpacity
+              style={s.tick}
+              onPress={() => quickComplete(item)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons name="checkmark" size={16} color="#fff" />
+            </TouchableOpacity>
+          </View>
+
+          {!!(budget || item.bhk || item.propertyType) && (
+            <View style={s.chips}>
+              {!!budget && (
+                <View style={[s.chip, { backgroundColor: '#ECFDF5' }]}>
+                  <Ionicons name="cash-outline" size={11} color={C.green} />
+                  <Text style={[s.chipText, { color: C.green }]}>{budgetLabel(budget)}</Text>
+                </View>
+              )}
+              {!!item.bhk && (
+                <View style={s.chip}>
+                  <Ionicons name="home-outline" size={11} color={C.blue} />
+                  <Text style={s.chipText}>{bhkLabel(item.bhk)}</Text>
+                </View>
+              )}
+              {!!item.propertyType && (
+                <View style={s.chip}>
+                  <Text style={s.chipText}>{item.propertyType}</Text>
+                </View>
+              )}
+            </View>
+          )}
+
+          {!!item.notes && (
+            <Text style={s.notes} numberOfLines={1}>
+              {item.notes}
+            </Text>
+          )}
+
+          <View style={s.cardFoot}>
+            {!!time && (
+              <View style={s.timeRow}>
+                <Ionicons name="time-outline" size={11} color={C.inkFaint} />
+                <Text style={s.timeText}>{time}</Text>
+              </View>
+            )}
+            <View style={s.viewRow}>
+              <Text style={s.viewText}>View details</Text>
+              <Ionicons name="chevron-forward" size={12} color={C.blue} />
+            </View>
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
   };
 
-  const renderItem = ({ item }: { item: PropertyRequest }) => (
-    <View style={styles.card}>
-      <View style={styles.cardMain}>
-        {/* Title row */}
-        <View style={styles.cardTitleRow}>
-          <TouchableOpacity style={{ flex: 1 }} onPress={() => { setDetailItem(item); setDetailVisible(true); }} activeOpacity={0.8}>
-            <Text style={styles.society} numberOfLines={2}>
-              {item.society || item.location || 'Property requirement'}
-            </Text>
-          </TouchableOpacity>
-          {/* Edit button */}
-          <TouchableOpacity style={styles.editButton} onPress={() => openEdit(item)}>
-            <Ionicons name="pencil-outline" size={17} color={BLUE} />
-          </TouchableOpacity>
-          {/* Complete tick */}
-          <TouchableOpacity style={styles.checkButton} onPress={() => quickComplete(item)}>
-            <Ionicons name="checkmark" size={20} color="#fff" />
-          </TouchableOpacity>
-        </View>
-
-        <Text style={styles.location}>
-          <Ionicons name="location-outline" size={13} color="#64748B" />{' '}
-          {item.location || 'Location not specified'}
-        </Text>
-
-        <View style={styles.chips}>
-          {!!item.bhk && <View style={styles.chip}><Text style={styles.chipText}>{item.bhk} BHK</Text></View>}
-          {!!(item.budget ?? item.price) && (
-            <View style={styles.chip}><Text style={styles.chipText}>₹ {item.budget ?? item.price}</Text></View>
-          )}
-          {!!item.propertyType && (
-            <View style={styles.chip}><Text style={styles.chipText}>{item.propertyType}</Text></View>
-          )}
-        </View>
-
-        {!!(item as any).notes && (
-          <Text style={styles.notes} numberOfLines={2}>{(item as any).notes}</Text>
-        )}
-
-        <View style={styles.cardFooter}>
-          <Text style={styles.requestId}>ID: {item.requestId}</Text>
-          <TouchableOpacity style={styles.editLink} onPress={() => { setDetailItem(item); setDetailVisible(true); }}>
-            <Text style={styles.editLinkText}>View details</Text>
-            <Ionicons name="chevron-forward" size={13} color={BLUE} />
-          </TouchableOpacity>
-        </View>
-      </View>
-    </View>
-  );
-
+  // ── Render ──
   return (
-    <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="light-content" backgroundColor={BLUE} />
-      <LinearGradient colors={['#1947A9', '#2563EB']} style={styles.header}>
-        <TouchableOpacity style={styles.back} onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={23} color="#fff" />
+    <View style={s.safe}>
+      <StatusBar barStyle="light-content" backgroundColor={C.blueDark} translucent />
+
+      {/* Header — top padding comes from the real status-bar / notch height */}
+      <LinearGradient
+        colors={[C.blueDark, C.blue]}
+        style={[s.header, { paddingTop: insets.top + 12 }]}
+      >
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={s.backBtn}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Ionicons name="arrow-back" size={22} color="#fff" />
         </TouchableOpacity>
-        <View style={styles.headerIcon}>
-          <Ionicons name="clipboard-outline" size={23} color="#fff" />
+
+        <View style={s.headerTextWrap}>
+          <Text style={s.headerTitle}>Property Requests</Text>
+          <Text style={s.headerSub}>Tap a card to see full details</Text>
         </View>
-        <View style={styles.headerText}>
-          <Text style={styles.headerTitle}>Property Requests</Text>
-          <Text style={styles.headerSub}>Tap a card to view · pencil to edit</Text>
-        </View>
-        <View style={styles.count}>
-          <Text style={styles.countText}>{requests.length}</Text>
+
+        <View style={s.countBadge}>
+          <Text style={s.countText}>{requests.length}</Text>
         </View>
       </LinearGradient>
 
-      <View style={styles.sectionHead}>
-        <View>
-          <Text style={styles.sectionTitle}>Needs attention</Text>
-          <Text style={styles.sectionSub}>Edit details or tick ✓ when handled.</Text>
+      {/* Sub-header */}
+      <View style={s.subHeader}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.subTitle}>Pending Requests</Text>
+          <Text style={s.subSub}>Tap ✓ on a card to mark complete</Text>
         </View>
-        <TouchableOpacity style={styles.refresh} onPress={() => loadRequests(true)}>
-          <Ionicons name="refresh" size={20} color={BLUE} />
+        <TouchableOpacity style={s.refreshBtn} onPress={() => loadRequests(true)}>
+          <Ionicons name="refresh" size={18} color={C.blue} />
         </TouchableOpacity>
       </View>
 
+      {/* Content */}
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={BLUE} />
-          <Text style={styles.muted}>Loading requests…</Text>
+        <View style={s.center}>
+          <ActivityIndicator size="large" color={C.blue} />
+          <Text style={s.mutedText}>Loading requests…</Text>
         </View>
       ) : error ? (
-        <View style={styles.center}>
-          <View style={styles.emptyIcon}><Ionicons name="cloud-offline-outline" size={32} color="#DC2626" /></View>
-          <Text style={styles.emptyTitle}>Could not load requests</Text>
-          <Text style={styles.muted}>{error}</Text>
-          <TouchableOpacity style={styles.retry} onPress={() => loadRequests()}>
-            <Ionicons name="refresh" size={17} color="#fff" />
-            <Text style={styles.retryText}>Try again</Text>
+        <View style={s.center}>
+          <View style={[s.emptyBox, { backgroundColor: C.redLight }]}>
+            <Ionicons name="cloud-offline-outline" size={30} color={C.red} />
+          </View>
+          <Text style={s.emptyTitle}>Could not load</Text>
+          <Text style={s.mutedText}>{error}</Text>
+          <TouchableOpacity style={s.retryBtn} onPress={() => loadRequests()}>
+            <Ionicons name="refresh" size={15} color="#fff" />
+            <Text style={s.retryText}>Try again</Text>
           </TouchableOpacity>
         </View>
       ) : requests.length === 0 ? (
-        <View style={styles.center}>
-          <View style={styles.emptyIcon}><Ionicons name="checkmark-done-circle-outline" size={34} color="#16A34A" /></View>
-          <Text style={styles.emptyTitle}>All caught up!</Text>
-          <Text style={styles.muted}>No pending property requests.</Text>
-          <TouchableOpacity style={styles.retry} onPress={() => loadRequests()}>
-            <Ionicons name="refresh" size={17} color="#fff" />
-            <Text style={styles.retryText}>Refresh</Text>
+        <View style={s.center}>
+          <View style={[s.emptyBox, { backgroundColor: C.greenLight }]}>
+            <Ionicons name="checkmark-done-circle-outline" size={32} color={C.green} />
+          </View>
+          <Text style={s.emptyTitle}>All caught up!</Text>
+          <Text style={s.mutedText}>No pending property requests.</Text>
+          <TouchableOpacity style={s.retryBtn} onPress={() => loadRequests(true)}>
+            <Ionicons name="refresh" size={15} color="#fff" />
+            <Text style={s.retryText}>Refresh</Text>
           </TouchableOpacity>
         </View>
       ) : (
         <FlatList
           data={requests}
-          keyExtractor={(item, index) => item.requestId || item._id || item.id || String(index)}
+          keyExtractor={(item, i) => item.requestId || item._id || item.id || String(i)}
           renderItem={renderItem}
-          contentContainerStyle={styles.list}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadRequests(true)} tintColor={BLUE} />}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[
+            s.list,
+            {
+              paddingBottom: insets.bottom + 24,
+              width: '100%',
+              maxWidth: winW >= 900 ? 900 : undefined,
+              alignSelf: 'center',
+            },
+          ]}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => loadRequests(true)}
+              tintColor={C.blue}
+              colors={[C.blue]}
+            />
+          }
         />
       )}
 
-      <DetailModal
+      <DetailSheet
         visible={detailVisible}
         item={detailItem}
         onClose={() => setDetailVisible(false)}
-        onEdit={() => {
-          setDetailVisible(false);
-          if (detailItem) { setEditItem(detailItem); setEditVisible(true); }
-        }}
+        onComplete={quickComplete}
       />
-
-      <EditModal
-        visible={editVisible}
-        item={editItem}
-        onClose={() => setEditVisible(false)}
-        onSave={handleSave}
-        saving={saving}
-      />
-    </SafeAreaView>
+    </View>
   );
 }
 
-// ── Styles ────────────────────────────────────────────────────────────────────
-const styles = StyleSheet.create({
-  safe:         { flex: 1, backgroundColor: '#F2F5FA' },
-  header:       { minHeight: 76, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 12, gap: 10 },
-  back:         { padding: 4 },
-  headerIcon:   { width: 42, height: 42, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
-  headerText:   { flex: 1 },
-  headerTitle:  { color: '#fff', fontSize: 18, fontWeight: '800' },
-  headerSub:    { color: '#DCE8FF', fontSize: 11, marginTop: 3 },
-  count:        { backgroundColor: '#fff', minWidth: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
-  countText:    { color: BLUE, fontWeight: '800' },
-  sectionHead:  { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 20, paddingBottom: 12 },
-  sectionTitle: { fontSize: 17, fontWeight: '800', color: '#111827' },
-  sectionSub:   { fontSize: 12, color: '#64748B', marginTop: 5 },
-  refresh:      { backgroundColor: '#E3ECFF', width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  list:         { paddingHorizontal: 14, paddingBottom: 32 },
-  card:         { backgroundColor: '#fff', borderRadius: 16, marginBottom: 11, borderWidth: 1, borderColor: '#E5EAF2', elevation: 2, shadowColor: '#0F172A', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
-  cardMain:     { padding: 15 },
-  cardTitleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginBottom: 4 },
-  society:      { flex: 1, color: '#111827', fontSize: 16, fontWeight: '800', paddingTop: 5 },
-  editButton:   { width: 36, height: 36, borderRadius: 11, backgroundColor: '#EEF4FF', alignItems: 'center', justifyContent: 'center' },
-  checkButton:  { width: 36, height: 36, borderRadius: 11, backgroundColor: '#16A34A', alignItems: 'center', justifyContent: 'center' },
-  location:     { color: '#64748B', fontSize: 13, marginTop: 6 },
-  chips:        { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 10 },
-  chip:         { backgroundColor: '#EEF4FF', borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6 },
-  chipText:     { color: '#1D4ED8', fontSize: 12, fontWeight: '700' },
-  notes:        { color: '#475569', fontSize: 12, marginTop: 8, lineHeight: 18 },
-  cardFooter:   { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 },
-  requestId:    { color: '#94A3B8', fontSize: 10 },
-  editLink:     { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  editLinkText: { color: BLUE, fontSize: 12, fontWeight: '700' },
-  // center / empty states
-  center:       { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28, paddingBottom: 70 },
-  emptyIcon:    { width: 66, height: 66, borderRadius: 20, backgroundColor: '#E6F8ED', alignItems: 'center', justifyContent: 'center', marginBottom: 18 },
-  emptyTitle:   { fontSize: 17, fontWeight: '800', color: '#111827', textAlign: 'center' },
-  muted:        { color: '#64748B', fontSize: 13, textAlign: 'center', marginTop: 9, lineHeight: 20 },
-  retry:        { marginTop: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#1D4ED8', borderRadius: 12, paddingHorizontal: 18, paddingVertical: 12 },
-  retryText:    { color: '#fff', fontWeight: '700', fontSize: 13 },
+// ── Screen styles ───────────────────────────────────────────────────────────
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: C.surface },
+
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+  },
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.15)',
+  },
+  headerTextWrap: { flex: 1, marginHorizontal: 12 },
+  headerTitle: { color: '#fff', fontSize: 17, fontWeight: '800' },
+  headerSub: { color: '#C7D9FF', fontSize: 11, marginTop: 2 },
+  countBadge: {
+    backgroundColor: '#fff',
+    minWidth: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  countText: { color: C.blue, fontWeight: '800', fontSize: 14 },
+
+  subHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 10,
+  },
+  subTitle: { fontSize: 15, fontWeight: '800', color: C.ink },
+  subSub: { fontSize: 11, color: C.inkSoft, marginTop: 2 },
+  refreshBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: C.blueLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  list: { paddingHorizontal: 14, paddingTop: 4 },
+
+  // Card
+  card: {
+    backgroundColor: C.white,
+    borderRadius: 14,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: C.border,
+    flexDirection: 'row',
+    overflow: 'hidden',
+    elevation: 2,
+    shadowColor: C.ink,
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  accent: { width: 4, backgroundColor: C.blue },
+  cardInner: { flex: 1, padding: 13 },
+  cardTop: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 },
+  cardTitle: { fontSize: 15, fontWeight: '800', color: C.ink, lineHeight: 21 },
+  locRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 3 },
+  locText: { fontSize: 12, color: C.inkSoft, flex: 1 },
+  tick: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    backgroundColor: C.green,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: C.blueLight,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  chipText: { color: C.blue, fontSize: 12, fontWeight: '700' },
+
+  notes: { color: C.inkMid, fontSize: 12, lineHeight: 17, marginBottom: 8, fontStyle: 'italic' },
+
+  cardFoot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  timeRow: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 1 },
+  timeText: { fontSize: 11, color: C.inkFaint },
+  viewRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  viewText: { color: C.blue, fontSize: 12, fontWeight: '700' },
+
+  // Empty / error
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 28,
+    paddingBottom: 140,
+  },
+  emptyBox: {
+    width: 64,
+    height: 64,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  emptyTitle: { fontSize: 17, fontWeight: '800', color: C.ink, textAlign: 'center' },
+  mutedText: { color: C.inkSoft, fontSize: 13, textAlign: 'center', marginTop: 8, lineHeight: 20 },
+  retryBtn: {
+    marginTop: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: C.blue,
+    borderRadius: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+  },
+  retryText: { color: '#fff', fontWeight: '700', fontSize: 13 },
 });
 
-// ── Detail Modal Styles ───────────────────────────────────────────────────────
+// ── Detail sheet styles ─────────────────────────────────────────────────────
 const ds = StyleSheet.create({
-  backdrop:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  sheet:        { backgroundColor: '#fff', borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '88%', paddingBottom: 34 },
-  handle:       { width: 40, height: 4, backgroundColor: '#E2E8F0', borderRadius: 2, alignSelf: 'center', marginTop: 10, marginBottom: 4 },
-  header:       { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#F0F4F8' },
-  headerLeft:   { flexDirection: 'row', alignItems: 'flex-start', gap: 12, flex: 1 },
-  headerIcon:   { width: 40, height: 40, borderRadius: 12, backgroundColor: '#EEF4FF', alignItems: 'center', justifyContent: 'center', marginTop: 2 },
-  title:        { fontSize: 16, fontWeight: '800', color: '#111827', flex: 1, paddingRight: 8 },
-  reqId:        { fontSize: 11, color: '#94A3B8', marginTop: 2 },
-  closeBtn:     { width: 32, height: 32, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
-  statusWrap:   { paddingHorizontal: 20, paddingVertical: 10 },
-  statusBadge:  { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
-  statusDot:    { width: 7, height: 7, borderRadius: 4 },
-  statusText:   { fontSize: 12, fontWeight: '700' },
-  section:      { paddingHorizontal: 20, paddingTop: 4 },
-  sectionTitle: { fontSize: 13, fontWeight: '700', color: '#64748B', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 },
-  row:          { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 14 },
-  iconWrap:     { width: 34, height: 34, borderRadius: 10, backgroundColor: '#EEF4FF', alignItems: 'center', justifyContent: 'center', marginTop: 1 },
-  rowLabel:     { fontSize: 11, color: '#94A3B8', fontWeight: '600', marginBottom: 2 },
-  rowValue:     { fontSize: 14, color: '#111827', fontWeight: '600' },
-  footer:       { paddingHorizontal: 20, paddingTop: 14, borderTopWidth: 1, borderTopColor: '#F0F4F8' },
-  editBtn:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: BLUE, borderRadius: 14, paddingVertical: 14 },
-  editBtnText:  { color: '#fff', fontWeight: '800', fontSize: 15 },
-});
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  sheet: {
+    backgroundColor: C.white,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    overflow: 'hidden',
+  },
+  handle: {
+    width: 40,
+    height: 4,
+    backgroundColor: C.border,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginTop: 10,
+  },
 
-// ── Edit Modal Styles ─────────────────────────────────────────────────────────
-const ms = StyleSheet.create({
-  backdrop:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  sheet:        { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '90%', paddingBottom: 34 },
-  sheetHeader:  { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, borderBottomWidth: 1, borderBottomColor: '#F0F0F0' },
-  sheetTitle:   { fontSize: 18, fontWeight: '800', color: '#111827' },
-  closeBtn:     { width: 34, height: 34, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
-  field:        { paddingHorizontal: 20, paddingTop: 14 },
-  label:        { fontSize: 12, fontWeight: '700', color: '#64748B', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.4 },
-  input:        { backgroundColor: '#F8FAFC', borderWidth: 1.5, borderColor: '#E2E8F0', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11, fontSize: 15, color: '#111827' },
-  completeRow:  { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8 },
-  checkbox:     { width: 22, height: 22, borderRadius: 7, borderWidth: 2, borderColor: '#CBD5E1', justifyContent: 'center', alignItems: 'center' },
-  checkboxChecked: { backgroundColor: '#16A34A', borderColor: '#16A34A' },
-  completeLabel:{ fontSize: 14, color: '#374151', flex: 1, fontWeight: '600' },
-  footer:       { flexDirection: 'row', gap: 12, paddingHorizontal: 20, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#F0F0F0' },
-  cancelBtn:    { flex: 1, paddingVertical: 14, borderRadius: 14, borderWidth: 1.5, borderColor: '#E2E8F0', alignItems: 'center' },
-  cancelText:   { color: '#64748B', fontWeight: '700', fontSize: 15 },
-  saveBtn:      { flex: 2, paddingVertical: 14, borderRadius: 14, backgroundColor: BLUE, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 },
-  saveText:     { color: '#fff', fontWeight: '800', fontSize: 15 },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 8,
+  },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 20,
+  },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  statusText: { fontSize: 12, fontWeight: '700' },
+  closeBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: C.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  hero: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: C.border,
+  },
+  heroIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: C.blueLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  heroTitle: { fontSize: 17, fontWeight: '800', color: C.ink, lineHeight: 24 },
+  heroBudget: { fontSize: 14, color: C.green, fontWeight: '700', marginTop: 4 },
+  heroId: { fontSize: 11, color: C.inkFaint, marginTop: 4 },
+
+  scrollContent: { paddingBottom: 16 },
+  section: { paddingHorizontal: 16, paddingTop: 18 },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: C.inkFaint,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginBottom: 12,
+  },
+
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  block: {
+    backgroundColor: C.surface,
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  blockIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  blockLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: C.inkFaint,
+    marginBottom: 4,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  blockValue: { fontSize: 14, fontWeight: '700', color: C.ink, lineHeight: 20 },
+
+  notesBox: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'flex-start',
+    backgroundColor: '#FFFBEB',
+    borderRadius: 12,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  notesText: { flex: 1, fontSize: 13, color: C.inkMid, lineHeight: 20 },
+
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  metaText: { fontSize: 13, color: C.inkSoft },
+
+  footer: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: C.border,
+  },
+  completeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: C.green,
+    borderRadius: 14,
+    paddingVertical: 15,
+  },
+  completeBtnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
 });

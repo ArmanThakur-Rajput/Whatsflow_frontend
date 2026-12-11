@@ -69,8 +69,17 @@ async function sendDailyPendingPropertyRequestNotifications() {
   for (const request of requests) {
     const requestId = String(request.requestId || request._id);
     const label = requestLabel(request);
-    const title = 'Pending Property Request';
-    const message = `"${label}" is still pending. Mark it complete from the property requests screen when finished.`;
+
+    const title = '⚠️ Action Required: Property Request';
+
+    const parts = [];
+    if (request.bhk)      parts.push(`${request.bhk} BHK`);
+    if (request.location) parts.push(`in ${request.location}`);
+    if (request.budget)   parts.push(`at ${request.budget}`);
+    const summary = parts.length ? parts.join(' ') : label;
+    const notes = request.notes ? `\nNote: ${request.notes}` : '';
+    const message = `${summary}${notes}`;
+
     const requestData = {
       type: 'property_request_pending_daily',
       requestId,

@@ -1,22 +1,42 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  Image, ActivityIndicator, Dimensions, FlatList, Alert, Modal, Linking, Share, Platform, NativeScrollEvent, NativeSyntheticEvent, Vibration,
+  Image, ActivityIndicator, Alert, Modal, Linking, Share, Platform,
+  NativeScrollEvent, NativeSyntheticEvent, StatusBar, useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
-import { useCallback } from 'react';
 import { usePropertyStore, Property } from '../../../store/propertyStore';
+import axiosInstance from '../../../api/axiosInstance';
 import { colors } from '../../../theme/colors';
-import { typography } from '../../../theme/typography';
-import { spacing } from '../../../theme/spacing';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as Sharing from 'expo-sharing';
+import * as MediaLibrary from 'expo-media-library';
+import {
+  downloadDocument, shareLocalFile, openLocalFile, isImageMime, formatSize, docIcon,
+} from '../../../utils/propertyDocs';
 
-const { width } = Dimensions.get('window');
+// ── Palette ──────────────────────────────────────────────────────────────────
+const B = {
+  blue: colors.primary,
+  blueSoft: '#EEF3FF',
+  ink: '#0F172A',
+  mid: '#475569',
+  soft: '#64748B',
+  line: '#E6ECF5',
+  bg: '#FFFFFF',
+};
 
-// ─── Price display helper ─────────────────────────────────────────────────────
+const AMENITY_TINTS = ['#2563EB', '#16A34A', '#7C3AED', '#DB2777', '#EA580C', '#0891B2'];
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/** WhatsApp headline without society name: "2BHK Flat in Baner" */
+function buildPropertyHeadline(p: any): string {
+  const what = [p.flatConfig, p.propertyType].filter(Boolean).join(' ') || 'Property';
+  return p.location ? `${what} in ${p.location}` : what;
+}
+
 function formatPrice(raw: string | undefined): string {
   if (!raw) return '';
   if (raw.includes('(')) return raw;
@@ -29,15 +49,94 @@ function formatPrice(raw: string | undefined): string {
   return short ? `${raw} (${short})` : raw;
 }
 
-function InfoRow({ icon, label, value }: { icon: string; label: string; value: string }) {
+/** "1.85 Cr", "85 L", "45,000" */
+function shortPrice(raw: string | undefined): string {
+  if (!raw) return '';
+  const num = parseFloat(String(raw).replace(/[^0-9.]/g, ''));
+  if (isNaN(num) || num === 0) return String(raw);
+  if (num >= 10_000_000) return `${(num / 10_000_000).toFixed(2).replace(/\.?0+$/, '')} Cr`;
+  if (num >= 100_000) return `${(num / 100_000).toFixed(2).replace(/\.?0+$/, '')} L`;
+  return num.toLocaleString('en-IN');
+}
+
+function ordinal(f: string): string {
+  if (f === 'Ground') return 'Ground';
+  if (!/^\d+$/.test(String(f))) return String(f);
+  const n = Number(f);
+  const v = n % 100;
+  const suf = v >= 11 && v <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] || 'th';
+  return `${n}${suf}`;
+}
+
+function withSqft(v: string): string {
+  return `${v}${/sq\.?\s*ft|sqft/i.test(v) ? '' : ' sqft'}`;
+}
+
+function toNumber(v: any): number {
+  const n = parseFloat(String(v ?? '').replace(/[^0-9.]/g, ''));
+  return isNaN(n) ? 0 : n;
+}
+
+function amenityIcon(name: string): string {
+  const n = name.toLowerCase();
+  if (/pool|swim/.test(n)) return 'water-outline';
+  if (/gym|fitness/.test(n)) return 'barbell-outline';
+  if (/club/.test(n)) return 'business-outline';
+  if (/kid|play|child/.test(n)) return 'happy-outline';
+  if (/secur|guard|gate/.test(n)) return 'shield-checkmark-outline';
+  if (/park(?!ing)|garden|green/.test(n)) return 'leaf-outline';
+  if (/parking/.test(n)) return 'car-outline';
+  if (/lift|elevator/.test(n)) return 'swap-vertical-outline';
+  if (/power|backup|generator/.test(n)) return 'flash-outline';
+  if (/cctv|camera/.test(n)) return 'videocam-outline';
+  if (/wifi|internet/.test(n)) return 'wifi-outline';
+  if (/jog|track|walk/.test(n)) return 'walk-outline';
+  if (/water/.test(n)) return 'water-outline';
+  return 'checkmark-circle-outline';
+}
+
+const hasValue = (v: any) => v !== undefined && v !== null && String(v).trim() !== '';
+
+// ─── Small UI pieces ──────────────────────────────────────────────────────────
+function Card({
+  icon, title, actionLabel, onAction, children,
+}: {
+  icon: string; title: string; actionLabel?: string; onAction?: () => void; children: React.ReactNode;
+}) {
   return (
-    <View style={styles.infoRow}>
-      <View style={styles.infoIcon}>
-        <Ionicons name={icon as any} size={16} color={colors.primary} />
+    <View style={styles.card}>
+      <View style={styles.cardHead}>
+        <View style={styles.cardIcon}>
+          <Ionicons name={icon as any} size={16} color={B.blue} />
+        </View>
+        <Text style={styles.cardTitle}>{title}</Text>
+        {!!actionLabel && (
+          <TouchableOpacity style={styles.cardAction} onPress={onAction} activeOpacity={0.7}>
+            <Text style={styles.cardActionText}>{actionLabel}</Text>
+            <Ionicons
+              name={actionLabel === 'View All' ? 'arrow-forward' : actionLabel === 'Show More' ? 'chevron-down' : 'chevron-up'}
+              size={13}
+              color={B.blue}
+            />
+          </TouchableOpacity>
+        )}
+      </View>
+      {children}
+    </View>
+  );
+}
+
+type KV = { icon: string; label: string; value: any };
+
+function KVCell({ icon, label, value, width }: KV & { width: number }) {
+  return (
+    <View style={[styles.kvCell, { width }]}>
+      <View style={styles.kvIcon}>
+        <Ionicons name={icon as any} size={16} color={B.soft} />
       </View>
       <View style={{ flex: 1 }}>
-        <Text style={styles.infoLabel}>{label}</Text>
-        <Text style={styles.infoValue}>{value}</Text>
+        <Text style={styles.kvLabel} numberOfLines={1}>{label}</Text>
+        <Text style={styles.kvValue} numberOfLines={2}>{String(value)}</Text>
       </View>
     </View>
   );
@@ -46,6 +145,12 @@ function InfoRow({ icon, label, value }: { icon: string; label: string; value: s
 export default function PropertyDetailScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const heroRef = useRef<ScrollView>(null);
+  const [showAllDetails, setShowAllDetails] = useState(false);
+  const [showAllAmenities, setShowAllAmenities] = useState(false);
+  const [showFullNotes, setShowFullNotes] = useState(false);
   const { propertyId } = route.params as { propertyId: string };
   const { getPropertyById, deleteProperty } = usePropertyStore();
 
@@ -56,6 +161,26 @@ export default function PropertyDetailScreen() {
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
   const photos = (property?.photos || []).filter(Boolean);
+
+  // ── Photo download state ────────────────────────────────────────────────────
+  const [dl, setDl] = useState<{ mode: 'one' | 'all' | null; done: number; total: number }>(
+    { mode: null, done: 0, total: 0 },
+  );
+  const [dlNote, setDlNote] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const dlNoteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isDownloading = dl.mode !== null;
+
+  // ── Uploaded documents (private files) ─────────────────────────────────────
+  const [docBusy, setDocBusy] = useState<{ id: string; action: 'view' | 'share' } | null>(null);
+  const [docPreview, setDocPreview] = useState<{ uri: string; name: string; mimeType?: string } | null>(null);
+
+  React.useEffect(() => () => { if (dlNoteTimer.current) clearTimeout(dlNoteTimer.current); }, []);
+
+  const showDlNote = (kind: 'success' | 'error', text: string) => {
+    if (dlNoteTimer.current) clearTimeout(dlNoteTimer.current);
+    setDlNote({ kind, text });
+    dlNoteTimer.current = setTimeout(() => setDlNote(null), 2800);
+  };
 
   // ── WhatsApp helpers ────────────────────────────────────────────────────────
   const { createShareLink } = usePropertyStore();
@@ -71,20 +196,19 @@ export default function PropertyDetailScreen() {
   };
 
   // Build the full WhatsApp message with all details
+  // (society / project name is intentionally NOT included)
   function buildFullWhatsAppText(p: any, extraLine?: string): string {
     const isRent = p.listingType === 'Rent';
     const lines: string[] = [
       '*KIN PROPERTY MANAGEMENT*',
-      '_Your Property, Our Trust_',
+      'Your Property, Our Trust',
       '',
-      `🏠 *${p.projectName}*`,
-      `📍 ${p.location}`,
-      `🏷️ ${p.propertyType}${p.flatConfig ? ` | ${p.flatConfig}` : ''}`,
+      `🏠 *${buildPropertyHeadline(p)}*`,
       `${isRent ? '🏘️ For Rent' : '💼 For Sale'} | ${p.listingType || 'Sale'}`,
     ];
-    if (isRent && p.monthlyRent) lines.push(`💰 Rent: ₹${Number(String(p.monthlyRent).replace(/,/g,'')).toLocaleString('en-IN')}/mo`);
+    if (isRent) lines.push(`💰 Rent: ₹${toNumber(p.price).toLocaleString('en-IN')}/mo`);
     else lines.push(`💰 Price: ${formatPrice(p.price)}`);
-    if (isRent && p.securityDeposit) lines.push(`🔐 Deposit: ₹${Number(String(p.securityDeposit).replace(/,/g,'')).toLocaleString('en-IN')}`);
+    if (isRent && toNumber(p.securityDeposit) > 0) lines.push(`🔐 Deposit: ₹${toNumber(p.securityDeposit).toLocaleString('en-IN')}`);
     if (p.maintenance) lines.push(`🔧 Maintenance: ₹${p.maintenance}/mo`);
     lines.push('');
     if (p.floor) lines.push(`🏢 Floor: ${p.floor}${p.totalFloors ? ` / ${p.totalFloors}` : ''}`);
@@ -114,66 +238,205 @@ export default function PropertyDetailScreen() {
     await openWhatsApp(buildFullWhatsAppText(property));
   };
 
-  // Button 2: Short intro + deployed link (24 hrs)
+  // ── Instagram helpers ───────────────────────────────────────────────────────
+  const [generatingIgLink, setGeneratingIgLink] = React.useState(false);
+
+  // Creates the 24hr share link and returns a full public URL
+  const resolveShareUrl = async (id: string): Promise<string> => {
+    const { url } = await createShareLink(id);
+    const rawShareUrl = String(url || '').trim();
+    const backendBaseUrl = String(axiosInstance.defaults.baseURL || '').replace(/\/+$/, '');
+    const backendOrigin = backendBaseUrl.replace(/\/api\/?$/, '');
+    return /^https?:\/\//i.test(rawShareUrl)
+      ? rawShareUrl
+      : `${backendOrigin}${rawShareUrl.startsWith('/') ? rawShareUrl : `/${rawShareUrl}`}`;
+  };
+
+  // Share Info — builds the 24hr link message and opens the system share sheet
+  // (Instagram, WhatsApp, etc.). No native module needed, works via OTA update.
+  const handleShareInfo = async () => {
+    if (!property) return;
+    setGeneratingIgLink(true);
+    try {
+      const shareUrl = await resolveShareUrl(property._id);
+      const p: any = property;
+      const isRent = p.listingType === 'Rent';
+      const depositVal = toNumber(p.securityDeposit);
+      const priceStr = isRent
+        ? `₹${toNumber(p.price).toLocaleString('en-IN')}/mo`
+        : formatPrice(p.price);
+
+      const message = [
+        'KIN PROPERTY MANAGEMENT',
+        '',
+        `🏠 ${buildPropertyHeadline(p)}`,
+        priceStr ? `💰 ${priceStr}` : '',
+        isRent && depositVal > 0 ? `🔐 Deposit: ₹${depositVal.toLocaleString('en-IN')}` : '',
+        '',
+        '📲 View full details, photos & more:',
+        shareUrl,
+        '',
+        'Contact us for site visit',
+      ].filter((l, i, arr) => !(l === '' && arr[i - 1] === '')).join('\n');
+
+      if (Platform.OS === 'web') {
+        try { await (navigator as any).clipboard?.writeText(message); } catch { /* ignore */ }
+        Alert.alert('Copied', 'Message copied. Paste it in Instagram.');
+        await Linking.openURL('https://www.instagram.com/direct/inbox/');
+        return;
+      }
+
+      // System share sheet — pick Instagram (Direct) and the chat; text comes pre-filled.
+      try {
+        await Share.share({ message });
+      } catch {
+        // Fallback: just open Instagram
+        Linking.openURL('instagram://direct-inbox').catch(() =>
+          Linking.openURL('https://www.instagram.com/direct/inbox/'));
+      }
+    } catch (e: any) {
+      Alert.alert('Error', e?.response?.data?.message || e?.message || 'Could not generate link');
+    } finally {
+      setGeneratingIgLink(false);
+    }
+  };
+
+  // WhatsApp Share — generates a 24hr property page link with clean title
   const handleWhatsAppLink = async () => {
     if (!property) return;
     setGeneratingLink(true);
     try {
       const { url } = await createShareLink(property._id);
+
+      // Backend may return a relative path such as /api/property-crm/share/<token>.
+      // Convert it to a complete public URL for WhatsApp.
+      const rawShareUrl = String(url || '').trim();
+      const backendBaseUrl = String(axiosInstance.defaults.baseURL || '').replace(/\/+$/, '');
+      const backendOrigin = backendBaseUrl.replace(/\/api\/?$/, '');
+      const shareUrl = /^https?:\/\//i.test(rawShareUrl)
+        ? rawShareUrl
+        : `${backendOrigin}${rawShareUrl.startsWith('/') ? rawShareUrl : `/${rawShareUrl}`}`;
+
       const p = property;
       const isRent = p.listingType === 'Rent';
+      const depositVal = toNumber((p as any).securityDeposit);
+      const priceStr = isRent
+        ? `₹${toNumber(p.price).toLocaleString('en-IN')}/mo`
+        : formatPrice(p.price);
+
+      // Clean title line — "2BHK Flat in Baner" (no society name)
+      const titleLine = `🏠 *${buildPropertyHeadline(p)}*`;
+
       const lines = [
         '*KIN PROPERTY MANAGEMENT*',
-        '_Your Property, Our Trust_',
         '',
-        `🏠 *${p.projectName}*`,
-        `📍 ${p.location}`,
-        `🏷️ ${p.propertyType}${p.flatConfig ? ` | ${p.flatConfig}` : ''}`,
-        `${isRent ? '🏘️ For Rent' : '💼 For Sale'}`,
-        p.monthlyRent ? `💰 ₹${Number(String(p.monthlyRent).replace(/,/g,'')).toLocaleString('en-IN')}/mo` : `💰 ${formatPrice(p.price)}`,
+        titleLine,
+        priceStr ? `💰 ${priceStr}` : '',
+        isRent && depositVal > 0 ? `🔐 Deposit: ₹${depositVal.toLocaleString('en-IN')}` : '',
         '',
-        '👇 *View full property details (photos + all info):*',
-        url,
+        '📲 View full details, photos & more:',
+        shareUrl,
         '',
-        '_Link valid for 24 hours_',
-        '_Contact us for site visit_',
-      ];
+        ' Contact us for  site visit',
+      ].filter(l => l !== undefined) as string[];
+
       await openWhatsApp(lines.join('\n'));
     } catch (e: any) {
-      Alert.alert('Error', e?.response?.data?.message || e.message || 'Could not generate link');
+      Alert.alert('Error', e?.response?.data?.message || (e as any).message || 'Could not generate link');
     } finally { setGeneratingLink(false); }
   };
 
+  // Web: browser download via <a download>
+  const downloadOneWeb = async (uri: string, index: number) => {
+    const response = await fetch(uri);
+    if (!response.ok) throw new Error('Could not download image');
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = `property-${(property?.projectName || 'image').replace(/[^a-z0-9-_]/gi, '-')}-${index + 1}.jpg`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(objectUrl);
+  };
+
+  // Native: ask gallery permission once (add-only access is enough to save)
+  const ensureGalleryPermission = async (): Promise<boolean> => {
+    const current = await MediaLibrary.getPermissionsAsync(true);
+    if (current.granted) return true;
+    const asked = await MediaLibrary.requestPermissionsAsync(true);
+    if (asked.granted) return true;
+    Alert.alert(
+      'Allow photo access',
+      'To save property photos straight to your gallery, allow photo access in Settings.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Open Settings', onPress: () => Linking.openSettings() },
+      ],
+    );
+    return false;
+  };
+
+  // Native: download to cache -> save into the gallery -> delete the temp file
+  const saveOneToGallery = async (uri: string, index: number) => {
+    const ext = (uri.split('?')[0].match(/\.(jpe?g|png|webp|heic)$/i)?.[1] || 'jpg').toLowerCase();
+    const name = (property?.projectName || 'property').replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+    const dir = FileSystem.cacheDirectory || FileSystem.documentDirectory || '';
+    const res = await FileSystem.downloadAsync(uri, `${dir}${name}-${index + 1}-${Date.now()}.${ext}`);
+    if (res.status && res.status >= 400) throw new Error('Download failed');
+    try {
+      await MediaLibrary.saveToLibraryAsync(res.uri);
+    } finally {
+      FileSystem.deleteAsync(res.uri, { idempotent: true }).catch(() => {});
+    }
+  };
+
   const downloadOne = async (uri: string, index: number) => {
+    if (isDownloading) return;
+    setDl({ mode: 'one', done: 0, total: 1 });
     try {
       if (Platform.OS === 'web' && typeof document !== 'undefined') {
-        const response = await fetch(uri);
-        if (!response.ok) throw new Error('Could not download image');
-        const blob = await response.blob();
-        const objectUrl = URL.createObjectURL(blob);
-        const anchor = document.createElement('a');
-        anchor.href = objectUrl;
-        anchor.download = `property-${(property?.projectName || 'image').replace(/[^a-z0-9-_]/gi, '-')}-${index + 1}.jpg`;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-        URL.revokeObjectURL(objectUrl);
-      } else {
-        const directory = FileSystem.cacheDirectory || FileSystem.documentDirectory || '';
-        const result = await FileSystem.downloadAsync(uri, `${directory}property-image-${index + 1}.jpg`);
-        if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(result.uri, { mimeType: 'image/jpeg' });
-        }
+        await downloadOneWeb(uri, index);
+        showDlNote('success', 'Photo downloaded');
+        return;
       }
+      if (!(await ensureGalleryPermission())) return;
+      await saveOneToGallery(uri, index);
+      showDlNote('success', 'Saved to gallery');
     } catch {
-      Alert.alert('Download failed', 'Image download nahi ho paayi. Image URL/storage access check karo.');
+      showDlNote('error', "Couldn't save the photo. Check your connection and try again.");
+    } finally {
+      setDl({ mode: null, done: 0, total: 0 });
     }
   };
 
   const downloadAllPhotos = async () => {
-    if (!photos.length) return;
-    for (let i = 0; i < photos.length; i++) {
-      await downloadOne(photos[i], i);
+    if (!photos.length || isDownloading) return;
+    setDl({ mode: 'all', done: 0, total: photos.length });
+    try {
+      const isWeb = Platform.OS === 'web' && typeof document !== 'undefined';
+      if (!isWeb && !(await ensureGalleryPermission())) return;
+
+      let ok = 0;
+      for (let i = 0; i < photos.length; i++) {
+        try {
+          if (isWeb) await downloadOneWeb(photos[i], i);
+          else await saveOneToGallery(photos[i], i);
+          ok++;
+        } catch { /* keep going, report at the end */ }
+        setDl((d) => ({ ...d, done: i + 1 }));
+      }
+
+      if (ok === photos.length) {
+        showDlNote('success', `${ok} photo${ok > 1 ? 's' : ''} ${isWeb ? 'downloaded' : 'saved to gallery'}`);
+      } else if (ok > 0) {
+        showDlNote('error', `${ok} of ${photos.length} saved. Some photos failed.`);
+      } else {
+        showDlNote('error', "Couldn't save the photos. Check your connection and try again.");
+      }
+    } finally {
+      setDl({ mode: null, done: 0, total: 0 });
     }
   };
 
@@ -202,356 +465,700 @@ export default function PropertyDetailScreen() {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.container} edges={['top']}>
-        <ActivityIndicator style={{ flex: 1 }} color={colors.primary} />
-      </SafeAreaView>
+      <View style={[styles.container, { justifyContent: 'center' }]}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
     );
   }
 
   if (!property) return null;
 
-  const statusColor = property.status === 'available' ? colors.success : property.status === 'sold' ? colors.error : colors.warning;
+  const p: any = property;
+  const isRent = p.listingType === 'Rent' || property.intent === 'rent';
+  const statusColor = property.status === 'available' ? '#16A34A' : property.status === 'sold' ? '#DC2626' : '#D97706';
+  const statusLabel = property.status === 'available' ? 'Available' : property.status === 'sold' ? 'Sold' : 'Rented';
+  const statusIcon = property.status === 'available' ? 'checkmark-circle' : property.status === 'sold' ? 'close-circle' : 'time';
+
+  // ── Responsive sizing ──
+  const contentW = Math.min(width, 720);
+  const heroW = contentW - 32;
+  const heroH = Math.round(heroW * 0.62);
+  const innerW = contentW - 32 - 28; // screen margin + card padding
+  const kvCols = contentW >= 560 ? 3 : 2;
+  const kvW = Math.floor((innerW - 12 * (kvCols - 1)) / kvCols);
+  const amCols = 3; // Fixed 3-column amenities grid
+
+
+  // ── Thumbnails (max 6 slots, last one shows +N) ──
+  // View: images open in an in-app preview, everything else opens in a viewer app.
+  const handleViewDoc = async (d: any) => {
+    if (docBusy) return;
+    setDocBusy({ id: d._id, action: 'view' });
+    try {
+      const uri = await downloadDocument(property!._id, d);
+      if (isImageMime(d.mimeType, d.name)) setDocPreview({ uri, name: d.name, mimeType: d.mimeType });
+      else await openLocalFile(uri, d.mimeType);
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Could not open the document');
+    } finally { setDocBusy(null); }
+  };
+
+  // Share: only THIS file goes out, via the system share sheet (WhatsApp, Gmail, Drive…).
+  const handleShareDoc = async (d: any) => {
+    if (docBusy) return;
+    setDocBusy({ id: d._id, action: 'share' });
+    try {
+      const uri = await downloadDocument(property!._id, d);
+      await shareLocalFile(uri, d.mimeType, d.name);
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Could not share the document');
+    } finally { setDocBusy(null); }
+  };
+
+  const slots = Math.min(photos.length, 6);
+  const thumbW = slots > 0 ? Math.floor((heroW - 8 * (slots - 1)) / slots) : 0;
+  const extraPhotos = photos.length > 6 ? photos.length - 5 : 0;
+
+  const goToPhoto = (i: number) => {
+    setCurrentPhotoIndex(i);
+    setActivePhotoIndex(i);
+    heroRef.current?.scrollTo({ x: i * heroW, animated: true });
+  };
+
+  // ── Price ──
+  const rentNum = toNumber(property.price);
+  const depositNum = toNumber(p.securityDeposit);
+  const showRent = isRent && rentNum > 0;
+  const showDeposit = isRent && depositNum > 0;
+  const mainPrice = showRent
+    ? `₹${rentNum.toLocaleString('en-IN')}`
+    : property.price ? `₹${shortPrice(property.price)}` : '';
+  const depositText = showDeposit
+    ? `Deposit ₹${depositNum.toLocaleString('en-IN')}` : '';
+
+  // ── Title ──
+  const title = [property.flatConfig, property.propertyType].filter(Boolean).join(' ') || property.projectName;
+  const locationLine = [property.projectName, property.location].filter(Boolean).join(', ');
+
+  // ── Stats bar ──
+  const stats = [
+    property.flatConfig && { icon: 'bed-outline', value: property.flatConfig, label: 'Config' },
+    (property.carpetArea || property.buildupArea) && {
+      icon: 'expand-outline',
+      value: String(property.carpetArea || property.buildupArea).replace(/\s*(sq\.?\s*ft|sqft)\s*$/i, ''),
+      label: 'Sq. Ft.',
+    },
+    property.floor && { icon: 'layers-outline', value: ordinal(property.floor), label: 'Floor' },
+    property.parking && { icon: 'car-outline', value: property.parking, label: 'Parking' },
+  ].filter(Boolean) as { icon: string; value: string; label: string }[];
+
+  // ── Key details ──
+  const floorText = property.floor
+    ? (p.totalFloors ? `${ordinal(property.floor)} of ${p.totalFloors}` : `${ordinal(property.floor)} Floor`)
+    : '';
+  const keyItems: KV[] = ([
+    { icon: 'business-outline', label: 'Project', value: property.projectName },
+    { icon: 'home-outline', label: 'Property Type', value: property.propertyType },
+    { icon: 'cash-outline', label: showRent ? 'Rent' : 'Price', value: mainPrice ? `${mainPrice}${showRent ? '/mo' : ''}` : '' },
+    { icon: 'expand-outline', label: 'Built-up Area', value: property.buildupArea ? withSqft(property.buildupArea) : '' },
+    { icon: 'layers-outline', label: 'Floor', value: floorText },
+    { icon: 'calendar-outline', label: 'Possession', value: p.possession },
+    { icon: 'compass-outline', label: 'Facing', value: property.facing },
+    { icon: 'bed-outline', label: 'Furnishing', value: p.furnishing },
+    { icon: 'resize-outline', label: 'Carpet Area', value: property.carpetArea ? withSqft(property.carpetArea) : '' },
+    { icon: 'shield-checkmark-outline', label: 'Security Deposit', value: showDeposit ? `₹${depositNum.toLocaleString('en-IN')}` : '' },
+    { icon: 'construct-outline', label: 'Maintenance', value: p.maintenance ? `₹${p.maintenance}/mo` : '' },
+    { icon: 'time-outline', label: 'Property Age', value: p.propertyAge },
+    { icon: 'calendar-number-outline', label: 'Expected Date', value: p.possessionDate },
+    { icon: 'map-outline', label: 'Plot Area', value: property.plotArea },
+    { icon: 'business-outline', label: 'Building Area', value: property.buildingArea },
+    { icon: 'apps-outline', label: 'Flats on Floor', value: property.flatsOnFloor },
+    { icon: 'git-branch-outline', label: 'Wings', value: property.wings },
+    { icon: 'document-attach-outline', label: 'Sanction', value: property.sanction },
+    { icon: 'water-outline', label: 'Water Source', value: property.water },
+    { icon: 'trending-up-outline', label: 'Lift', value: property.lift },
+  ] as KV[]).filter((k) => hasValue(k.value));
+  const keyShown = showAllDetails ? keyItems : keyItems.slice(0, kvCols * 4);
+
+  // ── Amenities ──
+  const amenities: string[] = (property.amenities || []).filter(Boolean);
+  const amShown = showAllAmenities ? amenities : amenities.slice(0, 9);
+
+  // ── Notes ──
+  const notes = property.notes || '';
+  const notesLong = notes.length > 150;
+
+  const contactRows = [
+    property.ownerName && { icon: 'person-outline', label: 'Owner', value: property.ownerName, phone: '' },
+    property.ownerPhone && { icon: 'call-outline', label: 'Owner phone', value: property.ownerPhone, phone: property.ownerPhone },
+    property.tenantPhone && { icon: 'call-outline', label: 'Tenant phone', value: property.tenantPhone, phone: property.tenantPhone },
+  ].filter(Boolean) as { icon: string; label: string; value: string; phone: string }[];
+
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} nestedScrollEnabled={false}>
+    <View style={styles.container}>
+      <StatusBar barStyle="dark-content" backgroundColor="#fff" translucent />
 
-        {/* ── Hero Image Carousel with overlaid back button ── */}
-        <View style={styles.heroContainer}>
-          {(property.photos?.length ?? 0) > 0 ? (
-            <>
+      {/* ── Top bar ── */}
+      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+        <View style={[styles.topInner, { width: contentW }]}>
+          <TouchableOpacity style={styles.roundBtn} onPress={() => navigation.goBack()} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Ionicons name="arrow-back" size={20} color={B.ink} />
+          </TouchableOpacity>
+          <Text style={styles.topTitle}>Property Details</Text>
+          <View style={styles.plainBtn} />
+        </View>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={{ alignItems: 'center', paddingTop: 6, paddingBottom: insets.bottom + 110 }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={{ width: contentW, paddingHorizontal: 16 }}>
+
+          {/* ── Hero ── */}
+          <View style={[styles.hero, { width: heroW, height: heroH }]}>
+            {photos.length > 0 ? (
               <ScrollView
+                ref={heroRef}
                 horizontal
                 pagingEnabled
                 showsHorizontalScrollIndicator={false}
                 scrollEventThrottle={16}
                 onMomentumScrollEnd={(e: NativeSyntheticEvent<NativeScrollEvent>) => {
-                  const index = Math.round(e.nativeEvent.contentOffset.x / width);
+                  const index = Math.round(e.nativeEvent.contentOffset.x / heroW);
                   setCurrentPhotoIndex(index);
                   setActivePhotoIndex(index);
                 }}
               >
-                {(property.photos || []).map((uri, index) => (
+                {photos.map((uri, index) => (
                   <TouchableOpacity
-                    key={uri}
-                    activeOpacity={0.92}
+                    key={`${uri}-${index}`}
+                    activeOpacity={0.95}
                     onPress={() => { setActivePhotoIndex(index); setPhotoViewerVisible(true); }}
                   >
-                    <Image
-                      source={{ uri }}
-                      style={styles.heroImage}
-                      resizeMode="cover"
-                    />
+                    <Image source={{ uri }} style={{ width: heroW, height: heroH }} resizeMode="cover" />
                   </TouchableOpacity>
                 ))}
               </ScrollView>
-              {/* Dot indicators */}
-              {(property.photos?.length ?? 0) > 1 && (
-                <View style={styles.dotRow}>
-                  {(property.photos || []).map((_, i) => (
-                    <View key={i} style={[styles.dot, i === currentPhotoIndex && styles.dotActive]} />
-                  ))}
-                </View>
-              )}
-              {/* Photo count badge */}
-              <View style={styles.photoCountBadge}>
-                <Ionicons name="images-outline" size={12} color="#fff" />
-                <Text style={styles.photoCountText}>{currentPhotoIndex + 1}/{property.photos?.length}</Text>
-              </View>
-            </>
-          ) : (
-            <View style={styles.heroPlaceholder}>
-              <Ionicons name="business-outline" size={52} color="#94A3B8" />
-              <Text style={styles.heroPlaceholderText}>No Photos</Text>
-            </View>
-          )}
-
-          {/* Overlaid back button */}
-          <TouchableOpacity style={styles.floatingBack} onPress={() => navigation.goBack()}>
-            <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
-          </TouchableOpacity>
-
-          {/* Status badge overlaid on image */}
-          <View style={[styles.floatingStatus, { backgroundColor: statusColor }]}>
-            <View style={styles.statusDot} />
-            <Text style={styles.floatingStatusText}>
-              {property.status === 'available' ? 'Available' : property.status === 'sold' ? 'Sold' : 'Rented'}
-            </Text>
-          </View>
-        </View>
-
-        {/* ── Detail Content ── */}
-        <View style={styles.detailContent}>
-
-        {/* Title + Price card */}
-        <View style={styles.titleCard}>
-          <View style={styles.titleRow}>
-            <Text style={styles.name} numberOfLines={2}>{property.projectName}</Text>
-          </View>
-          <Text style={styles.sub}>{property.propertyType}{property.intent ? ` · ${property.intent === 'buy' ? 'For Sale' : 'For Rent'}` : ''}</Text>
-          {property.price ? (
-            <View style={styles.priceRow}>
-              <Text style={styles.priceSymbol}>₹</Text>
-              <Text style={styles.price}>{formatPrice(property.price)}</Text>
-            </View>
-          ) : null}
-        </View>
-
-        {/* Property Details — all fields */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Listing Info</Text>
-          {(property as any).listingType && <InfoRow icon="pricetag-outline" label="Listing Type" value={(property as any).listingType} />}
-          <InfoRow icon="location-outline" label="Location" value={property.location || '—'} />
-          {(property as any).nearbyLocalities && <InfoRow icon="map-outline" label="Nearby Localities" value={(property as any).nearbyLocalities} />}
-          {property.address && <InfoRow icon="map-outline" label="Address" value={property.address} />}
-        </View>
-
-        {/* Price & Rent */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Price Details</Text>
-          {(property as any).listingType === 'Rent' ? (
-            <>
-              {(property as any).monthlyRent && <InfoRow icon="cash-outline" label="Monthly Rent" value={`₹${Number(String((property as any).monthlyRent).replace(/,/g,'')).toLocaleString('en-IN')}/mo`} />}
-              {(property as any).securityDeposit && <InfoRow icon="shield-checkmark-outline" label="Security Deposit" value={`₹${Number(String((property as any).securityDeposit).replace(/,/g,'')).toLocaleString('en-IN')}`} />}
-            </>
-          ) : (
-            <InfoRow icon="cash-outline" label="Sale Price" value={formatPrice(property.price)} />
-          )}
-          {(property as any).maintenance && <InfoRow icon="construct-outline" label="Maintenance" value={`₹${(property as any).maintenance}/mo`} />}
-        </View>
-
-        {/* Possession */}
-        {((property as any).possession || (property as any).propertyAge) && (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Possession & Age</Text>
-            {(property as any).possession && <InfoRow icon="home-outline" label="Possession" value={(property as any).possession} />}
-            {(property as any).possessionDate && <InfoRow icon="calendar-outline" label="Expected Date" value={(property as any).possessionDate} />}
-            {(property as any).propertyAge && <InfoRow icon="time-outline" label="Property Age" value={(property as any).propertyAge} />}
-          </View>
-        )}
-
-        {/* Property Specs */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Property Details</Text>
-          {property.floor && <InfoRow icon="layers-outline" label="Floor" value={property.floor === 'Ground' ? 'Ground Floor' : `${property.floor}${/^\d+$/.test(property.floor) ? (Number(property.floor) % 100 >= 11 && Number(property.floor) % 100 <= 13 ? 'th' : ({1:'st',2:'nd',3:'rd'} as Record<number,string>)[Number(property.floor) % 10] || 'th') : ''} Floor`} />}
-          {(property as any).totalFloors && <InfoRow icon="business-outline" label="Total Floors" value={(property as any).totalFloors} />}
-          {property.flatConfig && <InfoRow icon="home-outline" label="Configuration" value={property.flatConfig} />}
-          {property.carpetArea && <InfoRow icon="expand-outline" label="Carpet Area" value={`${property.carpetArea}${/sq\.?\s*ft|sqft/i.test(property.carpetArea) ? '' : ' sqft'}`} />}
-          {property.buildupArea && <InfoRow icon="grid-outline" label="Buildup Area" value={`${property.buildupArea}${/sq\.?\s*ft|sqft/i.test(property.buildupArea) ? '' : ' sqft'}`} />}
-          {property.plotArea && <InfoRow icon="map-outline" label="Plot Area" value={property.plotArea} />}
-          {property.buildingArea && <InfoRow icon="business-outline" label="Building Area" value={property.buildingArea} />}
-          {property.flatsOnFloor && <InfoRow icon="apps-outline" label="Flats on Floor" value={property.flatsOnFloor} />}
-          {property.wings && <InfoRow icon="git-branch-outline" label="Wings" value={property.wings} />}
-          {(property as any).furnishing && <InfoRow icon="bed-outline" label="Furnishing" value={(property as any).furnishing} />}
-          {property.facing && <InfoRow icon="compass-outline" label="Facing" value={property.facing} />}
-          {property.sanction && <InfoRow icon="document-attach-outline" label="Sanction" value={property.sanction} />}
-          {property.parking && <InfoRow icon="car-outline" label="Parking" value={property.parking} />}
-          {property.water && <InfoRow icon="water-outline" label="Water Source" value={property.water} />}
-          {property.lift && <InfoRow icon="trending-up-outline" label="Lift" value={property.lift} />}
-          {property.amenities?.length ? (
-            <InfoRow icon="checkmark-circle-outline" label="Amenities" value={property.amenities.join(', ')} />
-          ) : null}
-          {property.gmapsLink && <InfoRow icon="navigate-outline" label="Google Maps Link" value={property.gmapsLink} />}
-          {property.notes && <InfoRow icon="document-text-outline" label="Notes" value={property.notes} />}
-        </View>
-
-        {/* Documents */}
-        {(property as any).documents?.length ? (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Documents Available</Text>
-            {(property as any).documents.map((doc: string) => (
-              <InfoRow key={doc} icon="document-outline" label="" value={doc} />
-            ))}
-          </View>
-        ) : null}
-
-        {/* Contact Details */}
-        {(property.ownerName || property.ownerPhone || property.tenantPhone) && (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Contact Details</Text>
-            {property.ownerName && <InfoRow icon="person-outline" label="Owner Name" value={property.ownerName} />}
-            {property.ownerPhone && <InfoRow icon="call-outline" label="Owner Phone" value={property.ownerPhone} />}
-            {property.tenantPhone && <InfoRow icon="call-outline" label="Tenant Phone" value={property.tenantPhone} />}
-          </View>
-        )}
-
-        {/* Action Buttons */}
-        <View style={styles.actionsCard}>
-          {/* Button 1: Full details text */}
-          <TouchableOpacity style={[styles.actionBtn, styles.whatsappBtn]} onPress={handleWhatsAppDetailed}>
-            <Ionicons name="logo-whatsapp" size={20} color="#fff" />
-            <Text style={styles.actionBtnText}>WhatsApp Text</Text>
-          </TouchableOpacity>
-          {/* Button 2: Share link (24hr) */}
-          <TouchableOpacity style={[styles.actionBtn, styles.whatsappBtnLink]} onPress={handleWhatsAppLink} disabled={generatingLink}>
-            {generatingLink
-              ? <ActivityIndicator size="small" color="#fff" />
-              : <><Ionicons name="link-outline" size={18} color="#fff" /><Text style={styles.actionBtnText}>Share Link</Text></>}
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.actionBtn, styles.photosBtn]}
-            onPress={() => navigation.navigate('UploadPropertyPhotos', { propertyId: property._id, isEdit: true })}
-          >
-            <Ionicons name="images-outline" size={20} color={colors.primary} />
-            <Text style={[styles.actionBtnText, { color: colors.primary }]}>Manage Photos</Text>
-          </TouchableOpacity>
-        </View>
-
-        </View>{/* end detailContent */}
-
-        <Modal
-          visible={photoViewerVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setPhotoViewerVisible(false)}
-        >
-          <View style={styles.viewerOverlay}>
-            <View style={styles.viewerHeader}>
-              <Text style={styles.viewerCount}>{photos.length ? `${activePhotoIndex + 1} / ${photos.length}` : 'Photos'}</Text>
-              <TouchableOpacity onPress={() => setPhotoViewerVisible(false)} style={styles.viewerClose}>
-                <Ionicons name="close" size={24} color="#FFFFFF" />
-              </TouchableOpacity>
-            </View>
-            {photos.length > 0 && (
-              <View style={styles.viewerImageRow}>
-                <TouchableOpacity
-                  style={styles.viewerArrow}
-                  disabled={activePhotoIndex <= 0}
-                  onPress={() => setActivePhotoIndex((i) => Math.max(0, i - 1))}
-                >
-                  <Ionicons name="chevron-back" size={28} color={activePhotoIndex <= 0 ? '#777' : '#FFFFFF'} />
-                </TouchableOpacity>
-                <Image source={{ uri: photos[activePhotoIndex] }} resizeMode="contain" style={styles.viewerImage} />
-                <TouchableOpacity
-                  style={styles.viewerArrow}
-                  disabled={activePhotoIndex >= photos.length - 1}
-                  onPress={() => setActivePhotoIndex((i) => Math.min(photos.length - 1, i + 1))}
-                >
-                  <Ionicons name="chevron-forward" size={28} color={activePhotoIndex >= photos.length - 1 ? '#777' : '#FFFFFF'} />
-                </TouchableOpacity>
+            ) : (
+              <View style={styles.heroEmpty}>
+                <Ionicons name="image-outline" size={42} color="#9AA7BD" />
+                <Text style={styles.heroEmptyText}>No photos yet</Text>
               </View>
             )}
-            <View style={styles.viewerButtons}>
-              <TouchableOpacity
-                style={styles.viewerButton}
-                disabled={!photos.length}
-                onPress={() => downloadOne(photos[activePhotoIndex], activePhotoIndex)}
-              >
-                <Ionicons name="download-outline" size={18} color="#FFFFFF" />
-                <Text style={styles.viewerButtonText}>Download This</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.viewerButton}
-                disabled={!photos.length}
-                onPress={downloadAllPhotos}
-              >
-                <Ionicons name="cloud-download-outline" size={18} color="#FFFFFF" />
-                <Text style={styles.viewerButtonText}>Download All Images</Text>
-              </TouchableOpacity>
+
+            {photos.length > 0 && (
+              <View style={styles.counterBadge} pointerEvents="none">
+                <Ionicons name="camera-outline" size={15} color="#fff" />
+                <Text style={styles.counterText}>{currentPhotoIndex + 1}/{photos.length}</Text>
+              </View>
+            )}
+
+            <View style={[styles.statusBadge, { backgroundColor: statusColor }]} pointerEvents="none">
+              <Ionicons name={statusIcon as any} size={14} color="#fff" />
+              <Text style={styles.statusBadgeText}>{statusLabel}</Text>
             </View>
           </View>
-        </Modal>
 
-        <View style={{ height: 40 }} />
+          {/* ── Thumbnails ── */}
+          {photos.length > 1 && (
+            <View style={styles.thumbRow}>
+              {photos.slice(0, slots).map((uri, i) => {
+                const isMore = extraPhotos > 0 && i === slots - 1;
+                const active = i === currentPhotoIndex && !isMore;
+                return (
+                  <TouchableOpacity
+                    key={`${uri}-t${i}`}
+                    activeOpacity={0.85}
+                    onPress={() => (isMore ? (setActivePhotoIndex(i), setPhotoViewerVisible(true)) : goToPhoto(i))}
+                    style={[styles.thumb, { width: thumbW, height: Math.round(thumbW * 0.8) }, active && styles.thumbActive]}
+                  >
+                    <Image source={{ uri }} style={styles.thumbImg} resizeMode="cover" />
+                    {isMore && (
+                      <View style={styles.thumbMore}>
+                        <Text style={styles.thumbMoreText}>+{extraPhotos}</Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+
+          {/* ── Title + price ── */}
+          <View style={styles.titleRow}>
+            <Text style={styles.title} numberOfLines={2}>{title}</Text>
+          </View>
+
+          {!!mainPrice && (
+            <View style={styles.priceRow}>
+              <Text style={styles.price}>{mainPrice}</Text>
+              {showRent && <Text style={styles.priceSuffix}>/month</Text>}
+            </View>
+          )}
+          {!!depositText && <Text style={styles.perSqft}>{depositText}</Text>}
+
+          {!!locationLine && (
+            <TouchableOpacity
+              style={styles.locRow}
+              activeOpacity={property.gmapsLink ? 0.7 : 1}
+              disabled={!property.gmapsLink}
+              onPress={() =>
+                Linking.openURL(property.gmapsLink as string).catch(() =>
+                  Alert.alert('Error', 'Could not open the map link'))
+              }
+            >
+              <Ionicons name="location-outline" size={18} color={B.soft} />
+              <Text style={styles.locText} numberOfLines={2}>{locationLine}</Text>
+              {!!property.gmapsLink && <Ionicons name="navigate-outline" size={16} color={B.blue} />}
+            </TouchableOpacity>
+          )}
+
+          {/* ── Stats bar ── */}
+          {stats.length > 0 && (
+            <View style={styles.statsBar}>
+              {stats.map((s, i) => (
+                <View key={s.label} style={[styles.statItem, i > 0 && styles.statDivider]}>
+                  <Ionicons name={s.icon as any} size={22} color={B.soft} />
+                  <Text style={styles.statValue} numberOfLines={1}>{s.value}</Text>
+                  <Text style={styles.statLabel}>{s.label}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {/* ── Uploaded documents (kept near the top for quick access) ── */}
+          {!!p.documentFiles?.length && (
+            <Card icon="folder-open-outline" title={`Property Documents (${p.documentFiles.length})`}>
+              {p.documentFiles.map((d: any, i: number) => {
+                const busyView = docBusy?.id === d._id && docBusy.action === 'view';
+                const busyShare = docBusy?.id === d._id && docBusy.action === 'share';
+                return (
+                  <View key={d._id} style={[styles.fileRow, i > 0 && styles.contactLine]}>
+                    <View style={styles.fileIcon}>
+                      <Ionicons name={docIcon(d.mimeType, d.name) as any} size={20} color={B.blue} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.fileName} numberOfLines={1}>{d.name}</Text>
+                      <Text style={styles.fileMeta}>{formatSize(d.size)}</Text>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.fileBtn}
+                      onPress={() => handleViewDoc(d)}
+                      disabled={!!docBusy}
+                      activeOpacity={0.7}
+                    >
+                      {busyView
+                        ? <ActivityIndicator size="small" color={B.blue} />
+                        : <><Ionicons name="eye-outline" size={16} color={B.blue} /><Text style={styles.fileBtnText}>View</Text></>}
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.fileBtn, styles.fileBtnSolid]}
+                      onPress={() => handleShareDoc(d)}
+                      disabled={!!docBusy}
+                      activeOpacity={0.7}
+                    >
+                      {busyShare
+                        ? <ActivityIndicator size="small" color="#fff" />
+                        : <><Ionicons name="share-social-outline" size={16} color="#fff" /><Text style={[styles.fileBtnText, { color: '#fff' }]}>Share</Text></>}
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+              <Text style={styles.filePrivacy}>
+                Private files — not included when you share the property on WhatsApp.
+              </Text>
+            </Card>
+          )}
+
+          {/* ── Key details ── */}
+          {keyItems.length > 0 && (
+            <Card
+              icon="document-text-outline"
+              title="Key Details"
+              actionLabel={keyItems.length > kvCols * 4 ? (showAllDetails ? 'Show Less' : 'View All') : undefined}
+              onAction={() => setShowAllDetails((v) => !v)}
+            >
+              <View style={styles.kvGrid}>
+                {keyShown.map((k) => (
+                  <KVCell key={k.label} {...k} width={kvW} />
+                ))}
+              </View>
+            </Card>
+          )}
+
+          {/* ── Amenities ── */}
+          {amenities.length > 0 && (
+            <Card
+              icon="sparkles-outline"
+              title="Amenities"
+              actionLabel={amenities.length > 9 ? (showAllAmenities ? 'Show Less' : 'View All') : undefined}
+              onAction={() => setShowAllAmenities((v) => !v)}
+            >
+              <View style={styles.amGrid}>
+                {amShown.map((a, i) => {
+                  const tint = AMENITY_TINTS[i % AMENITY_TINTS.length];
+                  return (
+                    <View key={`${a}-${i}`} style={[styles.amTile, { backgroundColor: tint + '12' }]}>
+                      <Ionicons name={amenityIcon(a) as any} size={24} color={tint} />
+                      <Text style={styles.amText} numberOfLines={2}>{a}</Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </Card>
+          )}
+
+          {/* ── Description / notes ── */}
+          {!!notes && (
+            <Card
+              icon="reader-outline"
+              title="Description"
+              actionLabel={notesLong ? (showFullNotes ? 'Show Less' : 'Show More') : undefined}
+              onAction={() => setShowFullNotes((v) => !v)}
+            >
+              <Text style={styles.desc} numberOfLines={showFullNotes || !notesLong ? undefined : 3}>{notes}</Text>
+            </Card>
+          )}
+
+          {/* ── Documents ── */}
+          {!!p.documents?.length && (
+            <Card icon="documents-outline" title="Documents">
+              <View style={styles.docWrap}>
+                {p.documents.map((d: string) => (
+                  <View key={d} style={styles.docChip}>
+                    <Ionicons name="checkmark-circle" size={15} color="#16A34A" />
+                    <Text style={styles.docText}>{d}</Text>
+                  </View>
+                ))}
+              </View>
+            </Card>
+          )}
+
+          {/* ── Contact ── */}
+          {contactRows.length > 0 && (
+            <Card icon="person-circle-outline" title="Contact">
+              {contactRows.map((c, i) => (
+                <View key={c.label} style={[styles.contactRow, i > 0 && styles.contactLine]}>
+                  <View style={styles.kvIcon}>
+                    <Ionicons name={c.icon as any} size={16} color={B.soft} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.kvLabel}>{c.label}</Text>
+                    <Text style={styles.kvValue}>{c.value}</Text>
+                  </View>
+                  {!!c.phone && (
+                    <TouchableOpacity
+                      style={styles.callBtn}
+                      onPress={() => Linking.openURL(`tel:${c.phone}`)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Ionicons name="call" size={17} color="#fff" />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ))}
+            </Card>
+          )}
+        </View>
       </ScrollView>
-    </SafeAreaView>
+
+      {/* ── Bottom bar ── */}
+      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <View style={[styles.bottomInner, { width: contentW - 32 }]}>
+          <TouchableOpacity
+            style={styles.outlineBtn}
+            activeOpacity={0.8}
+            onPress={() => navigation.navigate('UploadPropertyPhotos', { propertyId: property._id, isEdit: true })}
+          >
+            <Ionicons name="images-outline" size={20} color={B.blue} />
+            <Text style={styles.outlineBtnText}>Photos</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.solidBtn}
+            activeOpacity={0.85}
+            onPress={handleShareInfo}
+            disabled={generatingIgLink}
+          >
+            {generatingIgLink ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <>
+                <Ionicons name="share-social-outline" size={20} color="#fff" />
+                <Text style={styles.solidBtnText}>Share Info</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* ── Full-screen photo viewer ── */}
+      <Modal visible={!!docPreview} transparent animationType="fade" onRequestClose={() => setDocPreview(null)}>
+        <View style={styles.docPreviewWrap}>
+          <View style={[styles.docPreviewBar, { paddingTop: insets.top + 8 }]}>
+            <TouchableOpacity onPress={() => setDocPreview(null)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+              <Ionicons name="close" size={26} color="#fff" />
+            </TouchableOpacity>
+            <Text style={styles.docPreviewTitle} numberOfLines={1}>{docPreview?.name}</Text>
+            <TouchableOpacity
+              onPress={() => docPreview && shareLocalFile(docPreview.uri, docPreview.mimeType, docPreview.name).catch(() => {})}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons name="share-social-outline" size={24} color="#fff" />
+            </TouchableOpacity>
+          </View>
+          {!!docPreview && <Image source={{ uri: docPreview.uri }} resizeMode="contain" style={styles.docPreviewImg} />}
+        </View>
+      </Modal>
+
+      <Modal
+        visible={photoViewerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => { if (!isDownloading) setPhotoViewerVisible(false); }}
+      >
+        <View style={[styles.viewerOverlay, { paddingTop: insets.top + 10, paddingBottom: Math.max(insets.bottom, 12) + 6 }]}>
+          <View style={styles.viewerHeader}>
+            <View style={styles.viewerCountPill}>
+              <Text style={styles.viewerCount}>{photos.length ? `${activePhotoIndex + 1} / ${photos.length}` : 'Photos'}</Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => setPhotoViewerVisible(false)}
+              style={styles.viewerClose}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityLabel="Close"
+            >
+              <Ionicons name="close" size={22} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+          {photos.length > 0 && (
+            <View style={styles.viewerImageRow}>
+              <TouchableOpacity
+                style={styles.viewerArrow}
+                disabled={activePhotoIndex <= 0}
+                onPress={() => setActivePhotoIndex((i) => Math.max(0, i - 1))}
+              >
+                <Ionicons name="chevron-back" size={28} color={activePhotoIndex <= 0 ? '#777' : '#FFFFFF'} />
+              </TouchableOpacity>
+              <Image source={{ uri: photos[activePhotoIndex] }} resizeMode="contain" style={styles.viewerImage} />
+              <TouchableOpacity
+                style={styles.viewerArrow}
+                disabled={activePhotoIndex >= photos.length - 1}
+                onPress={() => setActivePhotoIndex((i) => Math.min(photos.length - 1, i + 1))}
+              >
+                <Ionicons name="chevron-forward" size={28} color={activePhotoIndex >= photos.length - 1 ? '#777' : '#FFFFFF'} />
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Result message (floats above buttons so layout never jumps) */}
+          {dlNote && (
+            <View pointerEvents="none" style={[styles.dlNoteWrap, { bottom: Math.max(insets.bottom, 12) + 92 }]}>
+              <View style={[styles.dlNote, dlNote.kind === 'success' ? styles.dlNoteOk : styles.dlNoteErr]}>
+                <Ionicons
+                  name={dlNote.kind === 'success' ? 'checkmark-circle' : 'alert-circle'}
+                  size={18} color="#FFFFFF"
+                />
+                <Text style={styles.dlNoteText}>{dlNote.text}</Text>
+              </View>
+            </View>
+          )}
+
+          {/* Progress (download all) */}
+          <View style={styles.dlTrack}>
+            {dl.mode === 'all' && dl.total > 0 && (
+              <View style={[styles.dlFill, { width: `${(dl.done / dl.total) * 100}%` as any }]} />
+            )}
+          </View>
+
+          <View style={styles.viewerButtons}>
+            <TouchableOpacity
+              style={[styles.dlBtnPrimary, (isDownloading || !photos.length) && styles.dlBtnDisabled]}
+              disabled={!photos.length || isDownloading}
+              onPress={() => downloadOne(photos[activePhotoIndex], activePhotoIndex)}
+              activeOpacity={0.85}
+            >
+              {dl.mode === 'one'
+                ? <ActivityIndicator size="small" color="#FFFFFF" />
+                : <Ionicons name="download-outline" size={20} color="#FFFFFF" />}
+              <Text style={styles.dlBtnPrimaryText}>{dl.mode === 'one' ? 'Saving…' : 'Download'}</Text>
+            </TouchableOpacity>
+            {photos.length > 1 && (
+              <TouchableOpacity
+                style={[styles.dlBtnGhost, isDownloading && styles.dlBtnDisabled]}
+                disabled={isDownloading}
+                onPress={downloadAllPhotos}
+                activeOpacity={0.85}
+              >
+                {dl.mode === 'all'
+                  ? <ActivityIndicator size="small" color="#FFFFFF" />
+                  : <Ionicons name="albums-outline" size={20} color="#FFFFFF" />}
+                <Text style={styles.dlBtnGhostText}>
+                  {dl.mode === 'all' ? `Saving ${dl.done}/${dl.total}` : `Download all (${photos.length})`}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F4F6FB' },
-  content: { paddingBottom: 48 },
+  container: { flex: 1, backgroundColor: B.bg },
 
-  // ── Hero ──
-  heroContainer: { width, height: 300, backgroundColor: '#E2E8F0', position: 'relative', overflow: 'hidden' },
-  heroImage: { width, height: 300, backgroundColor: '#E2E8F0' },
-  heroPlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 8 },
-  heroPlaceholderText: { fontSize: typography.sm, color: '#94A3B8' },
-
-  floatingBack: {
-    position: 'absolute', top: 14, left: 14,
-    width: 38, height: 38, borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    justifyContent: 'center', alignItems: 'center',
-    elevation: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4,
+  // Top bar
+  topBar: { backgroundColor: B.bg, alignItems: 'center', paddingBottom: 8, paddingHorizontal: 16 },
+  topInner: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16 },
+  roundBtn: {
+    width: 42, height: 42, borderRadius: 21, backgroundColor: B.bg,
+    borderWidth: 1, borderColor: B.line, justifyContent: 'center', alignItems: 'center',
+    elevation: 2, shadowColor: '#0F172A', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
   },
-  floatingStatus: {
-    position: 'absolute', bottom: 14, left: 14,
-    flexDirection: 'row', alignItems: 'center', gap: 5,
-    paddingHorizontal: 12, paddingVertical: 5, borderRadius: 20,
-  },
-  statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.7)' },
-  floatingStatusText: { fontSize: typography.xs, fontWeight: typography.bold, color: '#fff', letterSpacing: 0.3 },
+  topTitle: { flex: 1, fontSize: 19, fontWeight: '700', color: B.ink },
+  plainBtn: { width: 36, height: 36, justifyContent: 'center', alignItems: 'center' },
 
-  dotRow: {
-    position: 'absolute', bottom: 14, alignSelf: 'center',
-    flexDirection: 'row', gap: 5, left: 0, right: 0, justifyContent: 'center',
+  // Hero
+  hero: { borderRadius: 18, overflow: 'hidden', backgroundColor: '#E8EEF8' },
+  heroEmpty: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 8 },
+  heroEmptyText: { fontSize: 13, color: '#8A98B1' },
+  counterBadge: {
+    position: 'absolute', top: 14, left: 14, flexDirection: 'row', alignItems: 'center', gap: 7,
+    backgroundColor: 'rgba(15,23,42,0.6)', borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7,
   },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.5)' },
-  dotActive: { width: 18, backgroundColor: '#fff' },
-  photoCountBadge: {
-    position: 'absolute', top: 14, right: 14,
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 12,
-    paddingHorizontal: 10, paddingVertical: 4,
+  counterText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  statusBadge: {
+    position: 'absolute', top: 14, right: 14, flexDirection: 'row', alignItems: 'center', gap: 6,
+    borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7,
   },
-  photoCountText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  statusBadgeText: { color: '#fff', fontSize: 13, fontWeight: '600' },
 
-  // ── Content ──
-  detailContent: { paddingHorizontal: spacing.base, paddingTop: spacing.base },
+  // Thumbs
+  thumbRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  thumb: { borderRadius: 10, overflow: 'hidden', borderWidth: 2, borderColor: 'transparent' },
+  thumbActive: { borderColor: B.blue },
+  thumbImg: { width: '100%', height: '100%' },
+  thumbMore: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'center', alignItems: 'center' },
+  thumbMoreText: { color: '#fff', fontSize: 18, fontWeight: '700' },
 
-  // Title card
-  titleCard: {
-    backgroundColor: colors.white, borderRadius: 20, padding: spacing.base,
-    gap: 6, marginBottom: spacing.md,
-    elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 6,
+  // Title
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 18 },
+  title: { flex: 1, fontSize: 25, fontWeight: '700', color: B.ink, letterSpacing: -0.4 },
+  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: 8 },
+  price: { fontSize: 27, fontWeight: '700', color: B.blue, letterSpacing: -0.5 },
+  priceSuffix: { fontSize: 14, color: B.soft, fontWeight: '500' },
+  perSqft: { fontSize: 14, color: B.soft, marginTop: 4 },
+  locRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 10 },
+  locText: { flex: 1, fontSize: 15, color: B.mid },
+
+  // Stats
+  statsBar: {
+    flexDirection: 'row', backgroundColor: '#F3F6FC', borderRadius: 16,
+    paddingVertical: 14, marginTop: 18, marginBottom: 16,
   },
-  titleRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
-  name: { fontSize: typography.xl, fontWeight: '800', color: colors.textPrimary, flex: 1, lineHeight: 26 },
-  sub: { fontSize: typography.sm, color: colors.textSecondary, marginTop: 2 },
-  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4, marginTop: 4 },
-  priceSymbol: { fontSize: typography.lg, fontWeight: '700', color: colors.primary },
-  price: { fontSize: 26, fontWeight: '800', color: colors.primary, letterSpacing: -0.5 },
+  statItem: { flex: 1, alignItems: 'center', gap: 4, paddingHorizontal: 4 },
+  statDivider: { borderLeftWidth: 1, borderLeftColor: '#DDE5F2' },
+  statValue: { fontSize: 15, fontWeight: '700', color: B.ink, marginTop: 2 },
+  statLabel: { fontSize: 12, color: B.soft },
 
-  // Detail card
+  // Cards
   card: {
-    backgroundColor: colors.white, borderRadius: 20, padding: spacing.base, gap: spacing.sm,
-    marginBottom: spacing.md,
-    elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 6,
+    backgroundColor: B.bg, borderRadius: 18, borderWidth: 1, borderColor: B.line,
+    padding: 14, marginBottom: 14,
+    elevation: 1, shadowColor: '#0F172A', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 },
   },
-  sectionTitle: { fontSize: typography.base, fontWeight: '700', color: colors.textPrimary, marginBottom: 4 },
-  infoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 2 },
-  infoIcon: {
-    width: 34, height: 34, borderRadius: 10,
-    backgroundColor: colors.primaryLight, justifyContent: 'center', alignItems: 'center',
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 },
+  cardIcon: { width: 28, height: 28, borderRadius: 8, backgroundColor: B.blueSoft, justifyContent: 'center', alignItems: 'center' },
+  cardTitle: { flex: 1, fontSize: 18, fontWeight: '700', color: B.ink },
+  cardAction: {
+    flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: B.blueSoft,
+    paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16,
   },
-  infoLabel: { fontSize: 11, color: colors.textSecondary, marginBottom: 1 },
-  infoValue: { fontSize: typography.sm, fontWeight: '600', color: colors.textPrimary },
+  cardActionText: { color: B.blue, fontSize: 13, fontWeight: '600' },
 
-  // Actions
-  actionsCard: {
-    flexDirection: 'row', gap: spacing.sm,
-    paddingHorizontal: spacing.base, marginTop: spacing.xs,
+  // Key details
+  kvGrid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 16 },
+  kvCell: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  kvIcon: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F3F6FC', justifyContent: 'center', alignItems: 'center' },
+  kvLabel: { fontSize: 12, color: B.soft },
+  kvValue: { fontSize: 14, fontWeight: '600', color: B.ink, marginTop: 1 },
+
+  // Amenities
+  amGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', columnGap: '5%', rowGap: 10 },
+  amTile: { width: '30%', maxWidth: '30%', flexBasis: '30%', flexGrow: 0, flexShrink: 0, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 4, alignItems: 'center', gap: 8, minHeight: 84, justifyContent: 'center' },
+  amText: { fontSize: 12, color: B.mid, textAlign: 'center' },
+
+  // Description / docs
+  desc: { fontSize: 15, color: B.mid, lineHeight: 23 },
+  // Uploaded document rows
+  fileRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
+  fileIcon: { width: 40, height: 40, borderRadius: 10, backgroundColor: B.blueSoft, justifyContent: 'center', alignItems: 'center' },
+  fileName: { fontSize: 14, fontWeight: '600', color: B.ink },
+  fileMeta: { fontSize: 12, color: B.soft, marginTop: 2 },
+  fileBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minWidth: 66, height: 34,
+    paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, borderColor: B.blue, backgroundColor: B.bg,
   },
-  actionBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: spacing.xs, paddingVertical: 14, borderRadius: 16,
-    elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 4,
+  fileBtnSolid: { backgroundColor: B.blue },
+  fileBtnText: { fontSize: 12.5, fontWeight: '600', color: B.blue },
+  filePrivacy: { fontSize: 11.5, color: B.soft, marginTop: 6 },
+  docPreviewWrap: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)' },
+  docPreviewBar: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingBottom: 10 },
+  docPreviewTitle: { flex: 1, color: '#fff', fontSize: 15, fontWeight: '600' },
+  docPreviewImg: { flex: 1, width: '100%' },
+
+  docWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  docChip: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#F0FAF4',
+    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16,
   },
-  whatsappBtn: { backgroundColor: '#25D366' },
-  whatsappBtnLink: { backgroundColor: '#0284C7' },
-  photosBtn: { backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.primary },
-  actionBtnText: { fontSize: typography.sm, fontWeight: '700', color: '#fff' },
+  docText: { fontSize: 13, color: '#166534', fontWeight: '500' },
+
+  // Map / contact
+  contactRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
+  contactLine: { borderTopWidth: 1, borderTopColor: B.line },
+  callBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#16A34A', justifyContent: 'center', alignItems: 'center' },
+
+  // Bottom bar
+  bottomBar: {
+    position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center',
+    backgroundColor: B.bg, borderTopWidth: 1, borderTopColor: B.line, paddingTop: 12, paddingHorizontal: 16,
+  },
+  bottomInner: { flexDirection: 'row', gap: 12, maxWidth: '100%' },
+  outlineBtn: {
+    flex: 1, height: 54, borderRadius: 16, borderWidth: 1.5, borderColor: B.blue,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: B.bg,
+  },
+  outlineBtnText: { color: B.blue, fontSize: 16, fontWeight: '600' },
+  solidBtn: {
+    flex: 1.5, height: 54, borderRadius: 16, backgroundColor: B.blue,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+  },
+  solidBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
 
   // Viewer
-  viewerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', justifyContent: 'space-between', paddingTop: 28, paddingBottom: 28 },
+  viewerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', justifyContent: 'space-between' },
   viewerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
-  viewerCount: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
-  viewerClose: { padding: 8 },
+  viewerCountPill: { backgroundColor: 'rgba(255,255,255,0.14)', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20 },
+  viewerCount: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  viewerClose: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.14)' },
   viewerImageRow: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   viewerArrow: { width: 42, alignItems: 'center', justifyContent: 'center', paddingVertical: 16 },
   viewerImage: { flex: 1, height: '82%' as any },
   viewerButtons: { flexDirection: 'row', gap: 10, paddingHorizontal: 14 },
-  viewerButton: { flex: 1, minHeight: 48, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, borderRadius: 14, backgroundColor: colors.primary },
-  viewerButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  dlBtnPrimary: { flex: 1, minHeight: 52, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: 16, backgroundColor: colors.primary },
+  dlBtnPrimaryText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  dlBtnGhost: { flex: 1.25, minHeight: 52, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)' },
+  dlBtnGhostText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  dlBtnDisabled: { opacity: 0.55 },
+  dlTrack: { height: 3, marginHorizontal: 14, marginBottom: 10, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.12)', overflow: 'hidden' },
+  dlFill: { height: 3, backgroundColor: '#FFFFFF' },
+  dlNoteWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  dlNote: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, maxWidth: '88%' },
+  dlNoteOk: { backgroundColor: '#16A34A' },
+  dlNoteErr: { backgroundColor: '#DC2626' },
+  dlNoteText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600', flexShrink: 1 },
 });

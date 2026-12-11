@@ -2,7 +2,7 @@ import React from 'react';
 import {
   View, Text, StyleSheet, ScrollView,
   TouchableOpacity, RefreshControl,
-  useWindowDimensions,
+  useWindowDimensions, LayoutAnimation, Platform, UIManager, AccessibilityInfo,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,48 +10,125 @@ import { BarChart, LineChart } from 'react-native-gifted-charts';
 import { useAuthStore } from '../../store/authStore';
 import { useAdminStore } from '../../store/adminStore';
 import { usePropertyStore } from '../../store/propertyStore';
+
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import axiosInstance from '../../api/axiosInstance';
+import Svg, { Path, Circle } from 'react-native-svg';
 
+// Route name of the Properties list screen in your navigator — change if different
+const PROPERTIES_ROUTE = 'AdminProperties';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+// ── Dashboard palette (matches the new design) ───────────────────────────────
+const ui = {
+  bg: '#F4F7FD',
+  card: '#FFFFFF',
+  ink: '#0F1B3D',
+  mute: '#566280', // darkened for >= 4.5:1 on tinted surfaces
+  line: '#E8EDF7',
+  // Brand accent: comes from the app theme so dashboard + tab navigator always match.
+  blue: colors.primary,
+  cyan: colors.primary,
+  blueSoft: colors.primaryLight,
+  blueEdge: colors.primaryLight,
+  navy: '#1E2A55',
+  surface: '#F8FAFE',
+};
+
+const RADIUS = 20; // one corner radius for every card
+
+type Tone = { edge: string; tint: string; circle: string; fg: string };
+const TONES: Record<'green' | 'purple' | 'blue' | 'amber' | 'red' | 'sky', Tone> = {
+  green:  { edge: '#34C38F', tint: '#F2FBF7', circle: '#DDF5EA', fg: '#047857' },
+  purple: { edge: '#8B7CF6', tint: '#F6F4FF', circle: '#E6E1FF', fg: '#6D5BD0' },
+  blue:   { edge: colors.primary, tint: '#F4FBFD', circle: colors.primaryLight, fg: colors.primaryDark },
+  amber:  { edge: '#F5B544', tint: '#FFFAF0', circle: '#FDEBC8', fg: '#92400E' },
+  red:    { edge: '#F26B6B', tint: '#FFF4F4', circle: '#FDDCDC', fg: '#DC2626' },
+  sky:    { edge: '#38BDF8', tint: '#F0F9FF', circle: '#D8F0FD', fg: '#0369A1' },
+};
+
+const STATUS_FULL = ['Interested', 'Contacted', 'Not Interested', 'Pending'];
+
+// Respect the OS "reduce motion" setting
+let reduceMotion = false;
+AccessibilityInfo.isReduceMotionEnabled().then((v) => { reduceMotion = v; }).catch(() => {});
+AccessibilityInfo.addEventListener('reduceMotionChanged', (v) => { reduceMotion = v; });
+const animate = () => {
+  if (!reduceMotion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+};
+
+// Lucide "user" glyph (inline SVG via react-native-svg)
+const UserIcon = ({ size = 24, color = '#000' }: { size?: number; color?: string }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}
+    strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+    <Circle cx="12" cy="7" r="4" />
+    <Path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+  </Svg>
+);
+
+// ── Stat card ────────────────────────────────────────────────────────────────
 const StatCard = ({
-  icon, label, value, bgColor, iconColor, onPress, suffix, subLabel, fullWidth,
+  icon, label, value, tone, onPress,
 }: {
-  icon: string; label: string; value: number;
-  bgColor: string; iconColor: string; onPress?: () => void;
-  suffix?: string; subLabel?: string; fullWidth?: boolean;
+  icon: string; label: string; value: number; tone: Tone; onPress?: () => void;
 }) => (
   <TouchableOpacity
-    style={[
-      styles.statCard,
-      { backgroundColor: bgColor },
-      fullWidth && styles.statCardFullWidth,
-    ]}
+    style={[styles.statCard, { backgroundColor: tone.tint, borderLeftColor: tone.edge }]}
     onPress={onPress}
-    activeOpacity={onPress ? 0.7 : 1}
+    disabled={!onPress}
+    activeOpacity={0.75}
+    accessibilityRole={onPress ? 'button' : undefined}
+    accessibilityLabel={`${label} ${value}`}
+    accessibilityHint={onPress ? 'Opens details' : undefined}
   >
-    <Ionicons name={icon as any} size={24} color={iconColor} />
-    {fullWidth ? (
-      <View style={styles.statTextColLeft}>
-        <Text style={styles.statValue}>{value}{suffix || ''}</Text>
-        <Text style={[styles.statLabel, styles.statLabelLeft]}>{label}</Text>
-        {subLabel ? <Text style={[styles.statSubLabel, styles.statLabelLeft]}>{subLabel}</Text> : null}
-      </View>
-    ) : (
-      <>
-        <Text style={styles.statValue}>{value}{suffix || ''}</Text>
-        <Text style={styles.statLabel}>{label}</Text>
-        {subLabel ? <Text style={styles.statSubLabel}>{subLabel}</Text> : null}
-      </>
-    )}
+    <View style={[styles.statIconWrap, { backgroundColor: tone.circle }]}>
+      <Ionicons name={icon as any} size={20} color={tone.fg} />
+    </View>
+    <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+    <View style={styles.statFooter}>
+      <Text style={styles.statLabel} numberOfLines={2}>{label}</Text>
+      {onPress ? (
+        <View style={[styles.statChevron, { backgroundColor: tone.circle }]}>
+          <Ionicons name="chevron-forward" size={12} color={tone.fg} />
+        </View>
+      ) : null}
+    </View>
   </TouchableOpacity>
+);
+
+// ── Collapsible row-card (Leads by Status / Trend) ───────────────────────────
+const CollapseCard = ({
+  icon, title, subtitle, open, onToggle, children,
+}: {
+  icon: string; title: string; subtitle: string; open: boolean;
+  onToggle: () => void; children: React.ReactNode;
+}) => (
+  <View style={styles.collapseCard}>
+    <TouchableOpacity style={styles.collapseHead} onPress={onToggle} activeOpacity={0.8}
+      accessibilityRole="button" accessibilityState={{ expanded: open }}
+      accessibilityLabel={`${title}. ${subtitle}`}>
+      <View style={styles.collapseIcon}>
+        <Ionicons name={icon as any} size={20} color="#fff" />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.collapseTitle}>{title}</Text>
+        <Text style={styles.collapseSub}>{subtitle}</Text>
+      </View>
+      <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={18} color={ui.mute} />
+    </TouchableOpacity>
+    {open ? <View style={styles.collapseBody}>{children}</View> : null}
+  </View>
 );
 
 export default function AdminDashboardScreen() {
   const navigation = useNavigation<any>();
-  const { user, logout } = useAuthStore();
+  const { user } = useAuthStore();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const {
@@ -63,11 +140,11 @@ export default function AdminDashboardScreen() {
   const [propertyReqCount, setPropertyReqCount] = React.useState(0);
   const [selectedBar, setSelectedBar] = React.useState<{ label: string; value: number } | null>(null);
   const [selectedPoint, setSelectedPoint] = React.useState<{ label: string; value: number } | null>(null);
+  const [statusOpen, setStatusOpen] = React.useState(true); // key chart visible without a tap
+  const [trendOpen, setTrendOpen] = React.useState(false);
 
-  // Recomputed on every resize/rotation instead of once at module load —
-  // capped so a wide desktop browser or tablet doesn't stretch the bars
-  // into a sparse, hard-to-read chart.
-  const CHART_WIDTH = Math.min(width, 480) - spacing.base * 2 - 32;
+  // Card is capped at 480 wide; subtract screen gutter + card padding.
+  const CHART_WIDTH = Math.min(width, 480) - spacing.base * 2 - 32 - 24;
 
   const fetchPropReqCount = React.useCallback(() => {
     axiosInstance.get('/property-requests?status=pending')
@@ -97,15 +174,17 @@ export default function AdminDashboardScreen() {
     setRefreshing(false);
   };
 
+  const toggleStatus = () => { animate(); setStatusOpen((v) => !v); };
+  const toggleTrend = () => { animate(); setTrendOpen((v) => !v); };
+
   // ── Bar chart data ───────────────────────────────────────────────────────────
-  // NOTE: stats has no "pending" field for the status breakdown. The backend
-  // tracks `pendingLeads` as a today-count only. We only chart the 4 statuses
-  // that are actually returned by /admin/stats.
+  // Status counts from /admin/stats.
+  const labelStyle = { color: ui.mute, fontSize: 11 };
   const statusBarData = [
-    { value: stats.interested || 0, label: 'Interested', frontColor: colors.statusInterested, labelTextStyle: { color: colors.textSecondary, fontSize: 9 } },
-    { value: stats.contacted || 0, label: 'Contacted', frontColor: colors.statusContacted, labelTextStyle: { color: colors.textSecondary, fontSize: 9 } },
-    { value: stats.notInterested || 0, label: 'Not Int.', frontColor: colors.statusNotInterested, labelTextStyle: { color: colors.textSecondary, fontSize: 9 } },
-    { value: stats.pendingLeads || 0, label: 'Pending', frontColor: '#D97706', labelTextStyle: { color: colors.textSecondary, fontSize: 9 } },
+    { value: stats.interested || 0, label: 'Interested', frontColor: colors.statusInterested, labelTextStyle: labelStyle },
+    { value: stats.contacted || 0, label: 'Contacted', frontColor: colors.statusContacted, labelTextStyle: labelStyle },
+    { value: stats.notInterested || 0, label: 'Not Int.', frontColor: colors.statusNotInterested, labelTextStyle: labelStyle },
+    { value: stats.pendingLeads || 0, label: 'Pending', frontColor: '#D97706', labelTextStyle: labelStyle },
   ];
   const hasBarData = statusBarData.some((d) => d.value > 0);
   const barMax = Math.max(...statusBarData.map((d) => d.value), 1);
@@ -116,20 +195,17 @@ export default function AdminDashboardScreen() {
     ? monthlyTrend.map((p) => ({
       value: p.count,
       label: p.label,
-      labelTextStyle: { color: colors.textSecondary, fontSize: 9 },
+      labelTextStyle: labelStyle,
       dataPointText: String(p.count),
     }))
-    : [{ value: 0, label: '—', labelTextStyle: { color: colors.textSecondary, fontSize: 9 }, dataPointText: '0' }];
+    : [{ value: 0, label: '—', labelTextStyle: labelStyle, dataPointText: '0' }];
   const lineMax = Math.max(...lineData.map((d) => d.value), 1);
 
-  // Bar spacing — distribute evenly across CHART_WIDTH
   const BAR_WIDTH = 38;
   const barSpacing = Math.max(
     (CHART_WIDTH - BAR_WIDTH * statusBarData.length - 32) / statusBarData.length,
     12,
   );
-
-  // Line point spacing — even distribution
   const lineSpacing = Math.max(
     (CHART_WIDTH - 40) / Math.max(lineData.length - 1, 1),
     40,
@@ -145,103 +221,135 @@ export default function AdminDashboardScreen() {
     return `1–${now.getDate()} ${monthShort}`;
   }, []);
 
+  const firstName = user?.name?.split(' ')[0] ?? '';
+
+  const statCards: { key: string; icon: string; label: string; value: number; tone: Tone; onPress: () => void }[] = [
+    { key: 'today', icon: 'calendar-outline', label: 'Today Leads', value: stats.todayLeads || 0, tone: TONES.green,
+      onPress: () => navigation.navigate('AdminLeads', { filterStatus: 'New', ts: Date.now() }) },
+    { key: 'emp', icon: 'person-outline', label: 'Active Employees', value: stats.activeEmployees || 0, tone: TONES.purple,
+      onPress: () => navigation.navigate('AdminEmployees') },
+    { key: 'total', icon: 'layers-outline', label: 'Total Leads', value: stats.totalLeads || 0, tone: TONES.blue,
+      onPress: () => navigation.navigate('AdminLeads', { filterStatus: 'All', ts: Date.now() }) },
+    { key: 'props', icon: 'business-outline', label: 'Total Properties', value: propertyStats.total || 0, tone: TONES.amber,
+      onPress: () => navigation.navigate(PROPERTIES_ROUTE) },
+    { key: 'pending', icon: 'time-outline', label: 'Pending Leads', value: stats.pendingLeads || 0, tone: TONES.red,
+      onPress: () => navigation.navigate('AdminLeads', { filterStatus: 'Pending', ts: Date.now() }) },
+    { key: 'reqs', icon: 'document-text-outline', label: 'Property Requests', value: propertyReqCount, tone: TONES.sky,
+      onPress: () => navigation.navigate('PropertyRequests') },
+  ];
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 80 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 90 }}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[ui.blue]} tintColor={ui.blue} />
         }
       >
         {/* Header */}
         <View style={styles.header}>
-          <View>
-            <Text style={styles.greeting}>Admin Panel</Text>
-            <Text style={styles.subGreeting}>Welcome back, {user?.name?.split(' ')[0]}</Text>
-          </View>
-        </View>
-
-        {/* Monthly Leads card */}
-        <TouchableOpacity
-          style={styles.monthlyLeadsCard}
-          onPress={() => navigation.navigate('MonthlyLeads')}
-          activeOpacity={0.85}
-        >
-          <View style={styles.monthlyLeadsIconWrap}>
-            <Ionicons name="trophy" size={26} color={colors.primaryDark} />
-          </View>
-          <View style={styles.monthlyLeadsTextWrap}>
-            <Text style={styles.monthlyLeadsValue}>{stats.monthLeads}</Text>
-            <Text style={styles.monthlyLeadsLabel}>Monthly Leads</Text>
-            <Text style={styles.monthlyLeadsSub}>{monthRangeLabel} · every employee combined</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color={colors.primaryDark} />
-        </TouchableOpacity>
-
-        {/* Stats Grid — 2 columns × 3 rows = 6 cards */}
-        {/* Row 1 */}
-        <View style={styles.statsRow}>
-          <StatCard icon="today" label="Today Leads" value={stats.todayLeads} bgColor="#FEF9E7" iconColor="#F59E0B" />
-          <StatCard icon="person-circle" label="Active Employees" value={stats.activeEmployees} bgColor="#EEF2FF" iconColor="#6366F1" />
-        </View>
-
-        {/* Row 2 */}
-        <View style={styles.statsRow}>
-          <StatCard icon="layers" label="Total Leads" value={stats.totalLeads || 0} bgColor="#FEF2F2" iconColor="#EF4444" />
-          <StatCard icon="business" label="Total Properties" value={propertyStats.total || 0} bgColor="#FFFBEB" iconColor="#F59E0B" />
-        </View>
-
-        {/* Row 3 */}
-        <View style={styles.statsRow}>
-          <StatCard
-            icon="time"
-            label="Pending Leads"
-            value={stats.pendingLeads || 0}
-            bgColor="#FFF7ED"
-            iconColor="#EA580C"
-            onPress={() => navigation.navigate('AdminLeads', { filterStatus: 'pending' })}
-          />
-          <StatCard
-            icon="document-text"
-            label="Prop. Requests"
-            value={propertyReqCount}
-            bgColor="#F0FDF4"
-            iconColor="#059669"
-            onPress={() => navigation.navigate('PropertyRequests')}
-          />
-        </View>
-
-        {/* Upcoming Visitors — navigable button */}
-        <TouchableOpacity
-          style={styles.visitorsBtn}
-          onPress={() => navigation.navigate('AdminVisitors')}
-          activeOpacity={0.82}
-        >
-          <View style={styles.visitorsBtnLeft}>
-            <View style={styles.visitorsBtnIconWrap}>
-              <Ionicons name="people" size={22} color="#0284C7" />
+          <View style={styles.headerLeft}>
+            <View style={styles.logoWrap}>
+              <Ionicons name="shield-checkmark" size={26} color={ui.cyan} />
             </View>
             <View>
-              <Text style={styles.visitorsBtnTitle}>Upcoming Visitors</Text>
-              <Text style={styles.visitorsBtnSub}>Scheduled site visits</Text>
+              <Text style={styles.greeting} accessibilityRole="header">Admin Panel</Text>
+              {firstName ? <Text style={styles.subGreeting}>Welcome back, {firstName}</Text> : null}
+              
             </View>
           </View>
-          <View style={styles.visitorsBtnRight}>
-            <View style={styles.visitorsBadge}>
-              <Text style={styles.visitorsBadgeText}>{stats.upcomingVisitors || 0}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#0284C7" />
+          <TouchableOpacity
+            style={styles.avatar}
+            onPress={() => navigation.navigate('Settings')}
+            accessibilityRole="button"
+            accessibilityLabel="Open profile"
+          >
+            <UserIcon size={24} color={ui.ink} />
+          </TouchableOpacity>
+        </View>
+
+        {/* Monthly Leads hero */}
+        <TouchableOpacity
+          style={styles.hero}
+          onPress={() => navigation.navigate('MonthlyLeads')}
+          activeOpacity={0.88}
+          accessibilityRole="button"
+          accessibilityLabel={`Monthly leads ${stats.monthLeads || 0}, ${monthRangeLabel}`}
+        >
+          
+          <View style={styles.heroIcon}>
+            <Ionicons name="stats-chart-outline" size={28} color="#fff" />
           </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.heroValue}>{stats.monthLeads || 0}</Text>
+            <Text style={styles.heroLabel}>Monthly Leads</Text>
+            <Text style={styles.heroSub}>{monthRangeLabel} </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={ui.mute} />
         </TouchableOpacity>
 
-        {/* ── Bar Chart: Leads by Status ── */}
-        <View style={styles.card}>
-          <View style={styles.sectionHeader}>
-            <Ionicons name="bar-chart" size={18} color={colors.primary} />
-            <Text style={styles.cardTitle}>Leads by Status</Text>
-          </View>
+        {/* Stats grid */}
+        <View style={styles.statsGrid}>
+          {statCards.map((c) => (
+            <StatCard key={c.key} icon={c.icon} label={c.label} value={c.value} tone={c.tone} onPress={c.onPress} />
+          ))}
+        </View>
 
+        {/* Upcoming Visitors */}
+        <TouchableOpacity
+          style={styles.visitors}
+          onPress={() => navigation.navigate('AdminVisitors')}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel={`Visitors, ${stats.upcomingVisitors || 0} scheduled site visits`}
+        >
+          <View style={styles.visitorsIcon}>
+            <Ionicons name="location-outline" size={20} color="#fff" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.visitorsTitle}>Visitors</Text>
+            <Text style={styles.visitorsSub}>Scheduled site visits</Text>
+          </View>
+          <View style={styles.visitorsBadge}>
+            <Text style={styles.visitorsBadgeText}>{stats.upcomingVisitors || 0}</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={ui.mute} />
+        </TouchableOpacity>
+
+        {/* Quick Actions */}
+        <View style={styles.card}>
+          <View style={styles.cardHead}>
+            <View style={[styles.cardHeadIcon, { backgroundColor: ui.blueSoft }]}>
+              <Ionicons name="flash-outline" size={18} color={ui.blue} />
+            </View>
+            <Text style={styles.cardTitle}>Quick Actions</Text>
+          </View>
+          <View style={styles.quickActions}>
+            {([
+              { label: 'Add Employee', icon: 'person-add-outline', tone: TONES.blue, route: 'AddEmployee' },
+              { label: 'All Leads', icon: 'list-outline', tone: TONES.purple, route: 'AdminLeads' },
+              { label: 'Employees', icon: 'people-outline', tone: TONES.amber, route: 'AdminEmployees' },
+              { label: 'Archive', icon: 'archive-outline', tone: TONES.green, route: 'LeadArchive' },
+            ] as const).map((q) => (
+              <TouchableOpacity key={q.label} style={styles.quickBtn} onPress={() => navigation.navigate(q.route)}
+                accessibilityRole="button" accessibilityLabel={q.label} activeOpacity={0.75}>
+                <View style={[styles.quickIcon, { backgroundColor: q.tone.circle }]}>
+                  <Ionicons name={q.icon as any} size={22} color={q.tone.fg} />
+                </View>
+                <Text style={styles.quickLabel} numberOfLines={2}>{q.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+        {/* Leads by Status */}
+        <CollapseCard
+          icon="bar-chart-outline"
+          title="Leads by Status"
+          subtitle="Tap a bar to see the count"
+          open={statusOpen}
+          onToggle={toggleStatus}
+        >
           {hasBarData ? (
             <>
               {selectedBar ? (
@@ -249,9 +357,7 @@ export default function AdminDashboardScreen() {
                   <Text style={styles.tooltipLabel}>{selectedBar.label}</Text>
                   <Text style={styles.tooltipValue}>{selectedBar.value} leads</Text>
                 </View>
-              ) : (
-                <Text style={styles.chartHint}>Tap a bar to see the count</Text>
-              )}
+              ) : null}
               <BarChart
                 data={statusBarData}
                 width={CHART_WIDTH}
@@ -265,9 +371,10 @@ export default function AdminDashboardScreen() {
                 noOfSections={4}
                 yAxisThickness={0}
                 xAxisThickness={1}
-                xAxisColor={colors.border}
-                xAxisLabelTextStyle={{ color: colors.textSecondary, fontSize: 9 }}
-                yAxisTextStyle={{ color: colors.textSecondary, fontSize: 9 }}
+                xAxisColor={ui.line}
+                rulesColor={ui.line}
+                xAxisLabelTextStyle={labelStyle}
+                yAxisTextStyle={labelStyle}
                 isAnimated
                 animationDuration={600}
                 showGradient={false}
@@ -280,31 +387,38 @@ export default function AdminDashboardScreen() {
                   </View>
                 )}
               />
+              <View style={styles.legend}>
+                {statusBarData.map((d, i) => (
+                  <View key={STATUS_FULL[i]} style={styles.legendRow}>
+                    <View style={[styles.legendDot, { backgroundColor: d.frontColor }]} />
+                    <Text style={styles.legendLabel}>{STATUS_FULL[i]}</Text>
+                    <Text style={styles.legendValue}>{d.value}</Text>
+                  </View>
+                ))}
+              </View>
             </>
           ) : (
             <View style={styles.emptyChart}>
-              <Ionicons name="bar-chart-outline" size={48} color={colors.textLight} />
-              <Text style={styles.emptyText}>No data yet</Text>
+              <Ionicons name="bar-chart-outline" size={44} color={ui.mute} />
+              <Text style={styles.emptyText}>No leads to chart yet. Add or import leads to see the split.</Text>
             </View>
-          )}
-        </View>
+          )} 
+        </CollapseCard>
 
-        {/* ── Line Chart: Monthly Trend ── */}
-        <View style={styles.card}>
-          <View style={styles.sectionHeader}>
-            <Ionicons name="trending-up" size={18} color={colors.primary} />
-            <Text style={styles.cardTitle}>Monthly Leads Trend</Text>
-          </View>
-
+        {/* Monthly Trend */}
+        <CollapseCard
+          icon="trending-up-outline"
+          title="Monthly Leads Trend"
+          subtitle="Tap a point to see the month's total"
+          open={trendOpen}
+          onToggle={toggleTrend}
+        >
           {selectedPoint ? (
             <View style={styles.tooltipBox}>
               <Text style={styles.tooltipLabel}>{selectedPoint.label}</Text>
               <Text style={styles.tooltipValue}>{selectedPoint.value} leads</Text>
             </View>
-          ) : (
-            <Text style={styles.chartHint}>Tap a point to see the month's total</Text>
-          )}
-
+          ) : null}
           <LineChart
             data={lineData}
             width={CHART_WIDTH}
@@ -313,20 +427,20 @@ export default function AdminDashboardScreen() {
             initialSpacing={8}
             maxValue={lineMax + Math.ceil(lineMax * 0.25)}
             noOfSections={4}
-            color={colors.primary}
+            color={ui.blue}
             thickness={3}
-            curved={false}
+            curved
             isAnimated
             animationDuration={700}
             yAxisThickness={0}
             xAxisThickness={1}
-            xAxisColor={colors.border}
-            xAxisLabelTextStyle={{ color: colors.textSecondary, fontSize: 9 }}
-            yAxisTextStyle={{ color: colors.textSecondary, fontSize: 9 }}
-            dataPointsColor={colors.primary}
+            xAxisColor={ui.line}
+            xAxisLabelTextStyle={labelStyle}
+            yAxisTextStyle={labelStyle}
+            dataPointsColor={ui.blue}
             dataPointsRadius={5}
-            startFillColor={colors.primary}
-            endFillColor={colors.white}
+            startFillColor={ui.blue}
+            endFillColor="#FFFFFF"
             startOpacity={0.2}
             endOpacity={0.02}
             areaChart
@@ -334,16 +448,17 @@ export default function AdminDashboardScreen() {
             showDataPointOnFocus
             showStripOnFocus
             showTextOnFocus
-            stripColor={colors.primaryLight}
+            stripColor={ui.blueEdge}
             stripHeight={160}
-            rulesType="dashed"      
+            rulesType="dashed"
+            rulesColor={ui.line}
             rulesLength={CHART_WIDTH - 20}
             onFocus={(item: any) => setSelectedPoint({ label: item.label, value: item.value })}
             pointerConfig={{
               pointerStripHeight: 200,
-              pointerStripColor: colors.primaryLight,
+              pointerStripColor: ui.blueEdge,
               pointerStripWidth: 2,
-              pointerColor: colors.primaryDark,
+              pointerColor: ui.blue,
               radius: 6,
               pointerLabelWidth: 100,
               pointerLabelHeight: 44,
@@ -357,43 +472,45 @@ export default function AdminDashboardScreen() {
               ),
             }}
           />
-        </View>
+        </CollapseCard>
 
         {/* Top Performers */}
         <View style={styles.card}>
-          <View style={styles.sectionHeaderWithAction}>
-            <View style={styles.sectionHeader}>
-              <Ionicons name="trophy" size={18} color="#F59E0B" />
-              <Text style={styles.cardTitle}>Top Performers Today</Text>
+          <View style={styles.cardHead}>
+            <View style={[styles.cardHeadIcon, { backgroundColor: TONES.amber.circle }]}>
+              <Ionicons name="trophy-outline" size={18} color={TONES.amber.fg} />
             </View>
-            <TouchableOpacity style={styles.seeAllBtn} onPress={() => navigation.navigate('AdminPerformance')}>
+            <Text style={styles.cardTitle}>Top Performers Today</Text>
+            <TouchableOpacity onPress={() => navigation.navigate('AdminPerformance')} hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+              accessibilityRole="button" accessibilityLabel="See all performers">
               <Text style={styles.seeAll}>See All</Text>
             </TouchableOpacity>
           </View>
 
           {topPerformers.length === 0 ? (
             <View style={styles.emptyChart}>
-              <Ionicons name="people-outline" size={48} color={colors.textLight} />
-              <Text style={styles.emptyText}>No data yet</Text>
+              <Ionicons name="people-outline" size={44} color={ui.mute} />
+              <Text style={styles.emptyText}>No performance data for today yet.</Text>
             </View>
           ) : (
             topPerformers.map((perf, index) => {
-              const rankColors = ['#FFD700', '#C0C0C0', '#CD7F32'];
+              const rankColors = ['#F5B544', '#A8B3C7', '#CD7F32'];
+              const good = perf.conversionRate >= 50;
               return (
                 <View key={perf.employee._id} style={styles.empRow}>
-                  <View style={[styles.rankCircle, { backgroundColor: rankColors[index] || colors.border }]}>
+                  <View style={[styles.rankCircle, { backgroundColor: rankColors[index] || '#CBD5E1' }]}>
                     <Text style={styles.rankText}>{index + 1}</Text>
                   </View>
-                  <View style={styles.empInfo}>
-                    <Text style={styles.empName}>{perf.employee.name}</Text>
-                    <Text style={styles.empEmail}>{perf.assignedToday} assigned • {perf.previousPending} pending</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.empName} numberOfLines={1}>{perf.employee.name}</Text>
+                    <Text style={styles.empMeta}>{perf.assignedToday} assigned • {perf.previousPending} pending</Text>
                   </View>
-                  <View style={styles.empStats}>
-                    <Text style={[styles.empLeadCount, { color: '#059669' }]}>{perf.bookedToday}</Text>
-                    <Text style={styles.empLeadLabel}>booked</Text>
+                  <View style={{ alignItems: 'center' }}>
+                    <Text style={styles.empCount}>{perf.bookedToday}</Text>
+                    <Text style={styles.empMeta}>booked</Text>
                   </View>
-                  <View style={[styles.conversionPill, { backgroundColor: perf.conversionRate >= 50 ? '#ECFDF5' : '#FEF9E7' }]}>
-                    <Text style={[styles.conversionText, { color: perf.conversionRate >= 50 ? '#059669' : '#F59E0B' }]}>
+                  <View style={[styles.pill, { backgroundColor: good ? '#DDF5EA' : '#FDEBC8' }]}>
+                    <Text style={[styles.pillText, { color: good ? '#047857' : '#92400E' }]}>
                       {perf.conversionRate}%
                     </Text>
                   </View>
@@ -403,183 +520,161 @@ export default function AdminDashboardScreen() {
           )}
         </View>
 
-        {/* Quick Actions */}
-        <View style={styles.card}>
-          <View style={styles.sectionHeader}>
-            <Ionicons name="flash" size={18} color={colors.primary} />
-            <Text style={styles.cardTitle}>Quick Actions</Text>
-          </View>
-          <View style={styles.quickActions}>
-            <TouchableOpacity style={styles.quickBtn} onPress={() => navigation.navigate('AddEmployee')}>
-              <View style={[styles.quickIcon, { backgroundColor: '#e3f5f8' }]}>
-                <Ionicons name="person-add" size={22} color={colors.primary} />
-              </View>
-              <Text style={styles.quickLabel}>Add</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.quickBtn} onPress={() => navigation.navigate('AdminLeads')}>
-              <View style={[styles.quickIcon, { backgroundColor: '#EEF2FF' }]}>
-                <Ionicons name="list" size={22} color="#6366F1" />
-              </View>
-              <Text style={styles.quickLabel}>All Leads</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.quickBtn} onPress={() => navigation.navigate('AdminEmployees')}>
-              <View style={[styles.quickIcon, { backgroundColor: '#FEF9E7' }]}>
-                <Ionicons name="people" size={22} color="#F59E0B" />
-              </View>
-              <Text style={styles.quickLabel}>Employees</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.quickBtn} onPress={() => navigation.navigate('LeadArchive')}>
-              <View style={[styles.quickIcon, { backgroundColor: '#F0FDF4' }]}>
-                <Ionicons name="archive" size={22} color="#059669" />
-              </View>
-              <Text style={styles.quickLabel}>Archive</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
       </ScrollView>
     </SafeAreaView>
   );
 }
 
+const SHADOW = {
+  elevation: 2,
+  shadowColor: '#1E2A55',
+  shadowOffset: { width: 0, height: 2 },
+  shadowOpacity: 0.07,
+  shadowRadius: 8,
+} as const;
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: ui.bg },
+
+  // header
   header: {
-    flexDirection: 'row', justifyContent: 'space-between',
-    alignItems: 'center', paddingHorizontal: spacing.base,
-    paddingTop: spacing.base, paddingBottom: spacing.lg,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: spacing.base, paddingTop: spacing.base, paddingBottom: spacing.base,
   },
-  greeting: { fontSize: typography.xl, fontWeight: typography.bold, color: colors.textPrimary },
-  subGreeting: { fontSize: typography.sm, color: colors.textSecondary, marginTop: 2 },
-  statsRow: {
-    flexDirection: 'row', paddingHorizontal: spacing.base,
-    gap: spacing.sm, marginBottom: spacing.sm, marginTop: spacing.xs,
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
+  logoWrap: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  greeting: { fontSize: 22, fontWeight: '800', color: ui.ink, letterSpacing: -0.3 },
+  subGreeting: { fontSize: typography.sm, color: ui.mute, marginTop: 1 },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  bellBtn: {
+    width: 44, height: 44, borderRadius: 22, backgroundColor: ui.card,
+    alignItems: 'center', justifyContent: 'center', ...SHADOW,
   },
-  monthlyLeadsCard: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: '#E8F8F2',
-    marginHorizontal: spacing.base,
-    marginTop: spacing.xs, marginBottom: spacing.lg,
-    borderRadius: 16, padding: spacing.base,
-    borderWidth: 1.5, borderColor: colors.primary,
-    elevation: 2, shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 4,
+  bellDot: {
+    position: 'absolute', top: 10, right: 11, width: 9, height: 9, borderRadius: 5,
+    backgroundColor: '#EF4444', borderWidth: 1.5, borderColor: ui.card,
   },
-  monthlyLeadsIconWrap: {
-    width: 48, height: 48, borderRadius: 24,
-    backgroundColor: colors.primaryLight,
-    justifyContent: 'center', alignItems: 'center', marginRight: spacing.md,
+  avatar: {
+    width: 46, height: 46, borderRadius: 23, backgroundColor: ui.card,
+    borderWidth: 1, borderColor: ui.line, ...SHADOW,
+    alignItems: 'center', justifyContent: 'center',
   },
-  monthlyLeadsTextWrap: { flex: 1 },
-  monthlyLeadsValue: { fontSize: 26, fontWeight: '800', color: colors.primaryDark, lineHeight: 30 },
-  monthlyLeadsLabel: { fontSize: typography.base, fontWeight: typography.semiBold, color: colors.textPrimary },
-  monthlyLeadsSub: { fontSize: typography.xs, color: colors.primaryDark, marginTop: 1 },
+  avatarText: { color: '#fff', fontSize: 17, fontWeight: '700' },
+
+  // hero
+  hero: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    marginHorizontal: spacing.base, marginBottom: 14,
+    backgroundColor: ui.card, borderRadius: RADIUS, padding: 14,
+    borderWidth: 1, borderColor: ui.blueEdge, overflow: 'hidden', ...SHADOW,
+  },
+  
+  
+  heroIcon: {
+    width: 60, height: 60, borderRadius: 30, backgroundColor: ui.cyan,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  heroValue: { fontSize: 28, fontWeight: '800', color: ui.ink, lineHeight: 36 },
+  heroLabel: { fontSize: typography.base, fontWeight: '700', color: ui.ink },
+  heroSub: { fontSize: typography.xs, color: ui.mute, marginTop: 2 },
+
+  // stat cards
+  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingHorizontal: spacing.base, marginBottom: 12 },
   statCard: {
-    flex: 1, borderRadius: 16, padding: spacing.sm,
-    alignItems: 'center', gap: 4, minHeight: 90,
-    elevation: 2, shadowColor: colors.shadow,
-    shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 3,
-    borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.5)',
+    flexGrow: 1, flexBasis: '45%', borderRadius: RADIUS, padding: 14, borderLeftWidth: 3, minHeight: 130,
+    justifyContent: 'space-between', ...SHADOW,
   },
-  statCardFullWidth: { flexDirection: 'row', justifyContent: 'flex-start', gap: spacing.md, minHeight: 64 },
-  statTextColLeft: { alignItems: 'flex-start', gap: 2 },
-  statLabelLeft: { textAlign: 'left' },
-  statValue: { fontSize: typography.xl, fontWeight: typography.bold, color: colors.textPrimary },
-  statLabel: { fontSize: typography.xs, color: colors.textSecondary, textAlign: 'center' },
-  statSubLabel: { fontSize: 10, color: colors.textLight, textAlign: 'center', marginTop: -2 },
-  card: {
-    backgroundColor: colors.white, marginHorizontal: spacing.base,
-    marginVertical: spacing.lg, borderRadius: 16, padding: spacing.base,
-    elevation: 2, shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 4,
-    borderWidth: 1, borderColor: '#F0F0F0', overflow: 'hidden'
+  statIconWrap: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  statValue: { fontSize: 28, fontWeight: '800', color: ui.ink, marginTop: 8 },
+  statFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  statLabel: { flex: 1, fontSize: typography.sm, color: ui.mute, fontWeight: '500' },
+  statChevron: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+
+  // visitors
+  visitors: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    marginHorizontal: spacing.base, marginBottom: 12,
+    backgroundColor: ui.card, borderRadius: RADIUS, padding: 14,
+    borderWidth: 1, borderColor: ui.line, ...SHADOW,
   },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1 },
-  sectionHeaderWithAction: {
-    flexDirection: 'row', justifyContent: 'space-between',
-    alignItems: 'center', marginBottom: spacing.lg, width: '100%',
+  visitorsIcon: {
+    width: 40, height: 40, borderRadius: 20, backgroundColor: ui.cyan,
+    alignItems: 'center', justifyContent: 'center',
   },
-  cardTitle: { fontSize: 14, fontWeight: typography.bold, color: colors.textPrimary, flex: 1 },
-  seeAll: { fontSize: typography.xs, color: colors.primary, fontWeight: typography.semiBold },
-  seeAllBtn: { paddingLeft: spacing.md },
-  chartHint: {
-    fontSize: typography.xs, color: colors.textLight,
-    marginTop: spacing.xs, marginBottom: spacing.sm,
-  },
-  tooltipBox: {
-    backgroundColor: colors.primaryLight, borderRadius: 10,
-    paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
-    marginTop: spacing.xs, marginBottom: spacing.sm,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-  },
-  tooltipLabel: { fontSize: typography.sm, fontWeight: typography.semiBold, color: colors.primaryDark },
-  tooltipValue: { fontSize: typography.sm, fontWeight: typography.bold, color: colors.primaryDark },
-  barTooltipBubble: {
-    backgroundColor: colors.textPrimary, borderRadius: 6,
-    paddingHorizontal: 8, paddingVertical: 4, marginBottom: 4,
-    alignSelf: 'center', alignItems: 'center'
-  },
-  barTooltipText: { color: colors.white, fontSize: typography.xs, fontWeight: typography.bold },
-  linePointerBubble: {
-    backgroundColor: colors.textPrimary, borderRadius: 8,
-    paddingHorizontal: 10, paddingVertical: 6,
-  },
-  linePointerText: { color: colors.white, fontSize: 10, opacity: 0.8 },
-  linePointerValue: { color: colors.white, fontSize: typography.sm, fontWeight: typography.bold },
-  emptyChart: { alignItems: 'center', paddingVertical: spacing.xl, gap: spacing.md },
-  emptyText: { fontSize: typography.base, color: colors.textSecondary },
-  empRow: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingVertical: spacing.md, paddingHorizontal: spacing.md,
-    gap: spacing.sm, backgroundColor: '#FAFAFA',
-    borderRadius: 12, marginBottom: spacing.sm,
-  },
-  rankCircle: {
-    width: 24, height: 24, borderRadius: 12,
-    backgroundColor: colors.border,
-    justifyContent: 'center', alignItems: 'center',
-  },
-  rankText: { fontSize: typography.xs, fontWeight: typography.bold, color: colors.white },
-  empInfo: { flex: 1 },
-  empName: { fontSize: typography.sm, fontWeight: typography.semiBold, color: colors.textPrimary },
-  empEmail: { fontSize: typography.xs, color: colors.textSecondary },
-  empStats: { alignItems: 'center' },
-  empLeadCount: { fontSize: typography.base, fontWeight: typography.bold, color: colors.primary },
-  empLeadLabel: { fontSize: typography.xs, color: colors.textSecondary },
-  quickActions: { flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.sm },
-  quickBtn: { alignItems: 'center', width: '22%' },
-  quickIcon: { width: 52, height: 52, borderRadius: 16, justifyContent: 'center', alignItems: 'center' },
-  quickLabel: { fontSize: 9, color: colors.textSecondary, alignContent: 'center', fontWeight: typography.medium },
-  conversionPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
-  conversionText: { fontSize: typography.xs, fontWeight: typography.bold },
-  visitorsBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: '#F0F9FF',
-    marginHorizontal: spacing.base,
-    marginBottom: spacing.lg,
-    borderRadius: 16, paddingHorizontal: spacing.base, paddingVertical: 14,
-    borderWidth: 1.5, borderColor: '#BAE6FD',
-    elevation: 2, shadowColor: '#0284C7',
-    shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 6,
-  },
-  visitorsBtnLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  visitorsBtnIconWrap: {
-    width: 42, height: 42, borderRadius: 21,
-    backgroundColor: '#E0F2FE',
-    justifyContent: 'center', alignItems: 'center',
-  },
-  visitorsBtnTitle: {
-    fontSize: typography.base, fontWeight: typography.bold, color: '#0C4A6E',
-  },
-  visitorsBtnSub: { fontSize: typography.xs, color: '#0284C7', marginTop: 2 },
-  visitorsBtnRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  visitorsTitle: { fontSize: typography.base, fontWeight: '700', color: ui.ink },
+  visitorsSub: { fontSize: typography.xs, color: ui.mute, marginTop: 2 },
   visitorsBadge: {
-    backgroundColor: '#0284C7', borderRadius: 20,
-    minWidth: 34, height: 28,
-    paddingHorizontal: 10,
-    justifyContent: 'center', alignItems: 'center',
+    backgroundColor: ui.blue, borderRadius: 16, minWidth: 34, height: 28,
+    paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center',
   },
-  visitorsBadgeText: {
-    color: '#FFFFFF', fontSize: typography.sm, fontWeight: typography.bold,
+  visitorsBadgeText: { color: '#fff', fontSize: typography.sm, fontWeight: '700' },
+
+  // collapsible cards
+  collapseCard: {
+    backgroundColor: ui.card, marginHorizontal: spacing.base, marginBottom: 12,
+    borderRadius: RADIUS, borderWidth: 1, borderColor: ui.line, overflow: 'hidden', ...SHADOW,
   },
+  collapseHead: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+  collapseIcon: {
+    width: 40, height: 40, borderRadius: 20, backgroundColor: ui.cyan,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  collapseTitle: { fontSize: typography.base, fontWeight: '700', color: ui.ink },
+  collapseSub: { fontSize: typography.xs, color: ui.mute, marginTop: 2 },
+  collapseBody: { paddingHorizontal: 12, paddingBottom: 14 },
+
+  // generic card
+  card: {
+    backgroundColor: ui.card, marginHorizontal: spacing.base, marginBottom: 12,
+    borderRadius: RADIUS, padding: 14, borderWidth: 1, borderColor: ui.line, ...SHADOW,
+  },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
+  cardHeadIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  cardTitle: { flex: 1, fontSize: 15, fontWeight: '700', color: ui.ink },
+  seeAll: { fontSize: typography.sm, color: ui.blue, fontWeight: '700' },
+
+  // chart bits
+  tooltipBox: {
+    backgroundColor: ui.blueSoft, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8,
+    marginBottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+  },
+  tooltipLabel: { fontSize: typography.sm, fontWeight: '600', color: ui.blue },
+  tooltipValue: { fontSize: typography.sm, fontWeight: '700', color: ui.blue },
+  barTooltipBubble: {
+    backgroundColor: ui.ink, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4,
+    marginBottom: 4, alignSelf: 'center', alignItems: 'center',
+  },
+  barTooltipText: { color: '#fff', fontSize: typography.xs, fontWeight: '700' },
+  linePointerBubble: { backgroundColor: ui.ink, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 },
+  linePointerText: { color: '#fff', fontSize: 10, opacity: 0.8 },
+  linePointerValue: { color: '#fff', fontSize: typography.sm, fontWeight: '700' },
+  emptyChart: { alignItems: 'center', paddingVertical: 24, gap: 8 },
+  emptyText: { fontSize: typography.base, color: ui.mute, textAlign: 'center', paddingHorizontal: 16 },
+
+  // legend
+  legend: { marginTop: 12, gap: 8 },
+  legendRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  legendDot: { width: 10, height: 10, borderRadius: 5 },
+  legendLabel: { flex: 1, fontSize: typography.sm, color: ui.mute },
+  legendValue: { fontSize: typography.sm, fontWeight: '700', color: ui.ink },
+
+  // performers
+  empRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    paddingVertical: 10, paddingHorizontal: 12, backgroundColor: ui.surface,
+    borderRadius: 14, marginBottom: 8,
+  },
+  rankCircle: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  rankText: { fontSize: typography.xs, fontWeight: '700', color: ui.ink },
+  empName: { fontSize: typography.sm, fontWeight: '600', color: ui.ink },
+  empMeta: { fontSize: typography.xs, color: ui.mute },
+  empCount: { fontSize: typography.base, fontWeight: '700', color: '#047857' },
+  pill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10 },
+  pillText: { fontSize: typography.xs, fontWeight: '700' },
+
+  // quick actions
+  quickActions: { flexDirection: 'row', justifyContent: 'space-between' },
+  quickBtn: { alignItems: 'center', width: '23%', gap: 6 },
+  quickIcon: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center' },
+  quickLabel: { fontSize: 12, color: ui.ink, fontWeight: '600', textAlign: 'center' },
 });

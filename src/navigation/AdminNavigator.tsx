@@ -45,6 +45,9 @@ import HelpSupportScreen from '../screens/common/HelpSupportScreen';
 import SendNotificationScreen from '../screens/admin/SendNotificationScreen';
 import PropertyRequestsScreen from '../screens/admin/PropertyRequestsScreen';
 import AdminVisitorsScreen from '../screens/admin/AdminVisitorsScreen';
+import VisitCompleteScreen from '../screens/admin/VisitCompleteScreen';
+import VisitRescheduleScreen from '../screens/admin/VisitRescheduleScreen';
+import VisitCancelScreen from '../screens/admin/VisitCancelScreen';
 import ThemePickerScreen from '../screens/common/ThemePickerScreen';
 import LeadCardSettingsScreen from '../screens/common/LeadCardSettingsScreen';
 import AddNoteScreen from '../screens/employee/AddNoteScreen';
@@ -144,6 +147,9 @@ export default function AdminNavigator() {
       <Stack.Screen name="Notifications" component={NotificationsScreen} />
       <Stack.Screen name="SendNotification" component={SendNotificationScreen} />
       <Stack.Screen name="AdminVisitors" component={AdminVisitorsScreen} />
+      <Stack.Screen name="VisitComplete" component={VisitCompleteScreen} />
+      <Stack.Screen name="VisitReschedule" component={VisitRescheduleScreen} />
+      <Stack.Screen name="VisitCancel" component={VisitCancelScreen} />
       <Stack.Screen name="AdminEmployees" component={AdminEmployeesScreen} />
       <Stack.Screen name="PropertyRequests" component={PropertyRequestsScreen} />
       <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />

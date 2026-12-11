@@ -3,10 +3,13 @@ import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   TextInput, Alert, ActivityIndicator, KeyboardAvoidingView, Platform,
 } from 'react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { usePropertyStore, Property } from '../../../store/propertyStore';
+import { usePropertyStore, Property, PropertyDocFile } from '../../../store/propertyStore';
+import PropertyDocumentsUploader from '../../../components/properties/PropertyDocumentsUploader';
+import { PendingDoc } from '../../../utils/propertyDocs';
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { spacing } from '../../../theme/spacing';
@@ -21,7 +24,7 @@ const SANCTION_OPTS    = ['Yes','No'];
 const LIFT_OPTS        = ['Yes','No'];
 const FACING_OPTS      = ['North','South','East','West','North-East','North-West','South-East','South-West'];
 const POSSESSION_OPTS  = ['Ready to Move','Under Construction'];
-const PROPERTY_AGE_OPTS= ['New / Under Construction','Less than 1 year','1–3 years','3–5 years','5–10 years','10+ years'];
+const PROPERTY_AGE_OPTS= ['New','Less than 1 year','1–3 years','3–5 years','5–10 years','10+ years'];
 
 const AMENITY_OPTIONS = [
   'Swimming Pool','Gym','Clubhouse','Garden','Security','CCTV',
@@ -32,15 +35,23 @@ const AMENITY_OPTIONS = [
   'Fire Safety','Gated Community','Party Hall',
 ];
 
-// Document options — more will be added later
-const DOCUMENT_OPTIONS = [
-  'Sale Deed','Index II','7/12 Extract','8A Extract',
-  'NA Order','Layout Approval','Building Plan',
-  'Completion Certificate','Occupancy Certificate',
-  'Encumbrance Certificate','Property Tax Receipts',
-  'Society NOC','Registered Agreement','Power of Attorney',
-  'RERA Registration',
+// Document options split by property category
+const DOC_TYPES = ['Resale', 'New'] as const;
+type DocType = typeof DOC_TYPES[number];
+
+const RESALE_DOCUMENTS = [
+  'Agreement Copy','Society Reg Certificate','Share Certificate (if required)',
+  'Light Bill','Tax Receipt','NA Order',
+  'Commencement Certificate','Completion Certificate',
 ];
+const NEW_DOCUMENTS = [
+  'RERA Certificate','NA Order',
+  'Commencement Certificate','Car Parking Letter (if required)',
+];
+const DOCUMENT_OPTIONS_MAP: Record<DocType, string[]> = {
+  Resale: RESALE_DOCUMENTS,
+  New:    NEW_DOCUMENTS,
+};
 
 const FLOOR_OPTIONS = ['Ground', ...Array.from({length:99},(_,i)=>String(i+1))];
 
@@ -87,13 +98,14 @@ const Field = ({label,required,hint,children}:{label:string;required?:boolean;hi
   </View>
 );
 
-const TInput = ({value,onChange,placeholder,keyboardType,multiline}:{value:string;onChange:(v:string)=>void;placeholder?:string;keyboardType?:any;multiline?:boolean}) => (
+const TInput = ({value,onChange,placeholder,keyboardType,multiline,onFocus}:{value:string;onChange:(v:string)=>void;placeholder?:string;keyboardType?:any;multiline?:boolean;onFocus?:()=>void}) => (
   <TextInput
     style={[s.input,multiline&&s.inputMulti]}
     value={value} onChangeText={onChange}
     placeholder={placeholder||''} placeholderTextColor={colors.textLight}
     keyboardType={keyboardType||'default'} multiline={multiline}
     numberOfLines={multiline?3:1}
+    onFocus={onFocus}
   />
 );
 
@@ -174,8 +186,22 @@ export default function AddPropertyScreen() {
   const route = useRoute<any>();
   const editProp: Property|undefined = route.params?.property;
   const isEdit = !!editProp;
-  const {createProperty,updateProperty} = usePropertyStore();
+  const {createProperty,updateProperty,uploadDocuments,deleteDocument} = usePropertyStore();
+
+  // Uploaded document files (private, max 5 MB each)
+  const [existingDocs, setExistingDocs] = React.useState<PropertyDocFile[]>(editProp?.documentFiles || []);
+  const [pendingDocs,  setPendingDocs]  = React.useState<PendingDoc[]>([]);
+
+  const handleDeleteExistingDoc = async (d: PropertyDocFile) => {
+    try {
+      const left = await deleteDocument(editProp!._id, d._id);
+      setExistingDocs(left);
+    } catch (e:any) {
+      Alert.alert('Error', e?.response?.data?.message || e.message);
+    }
+  };
   const [saving,setSaving] = React.useState(false);
+  const scrollRef = React.useRef<ScrollView>(null);
 
   // ── Form State ──────────────────────────────────────────────────────────────
   const [projectName,  setProjectName]  = React.useState(propertyName(editProp));
@@ -188,15 +214,19 @@ export default function AddPropertyScreen() {
   const [price,        setPrice]        = React.useState(asText(editProp?.price));
   const [maintenance,  setMaintenance]  = React.useState(asText(editProp?.maintenance));
   // Rent-specific
-  const [monthlyRent,     setMonthlyRent]     = React.useState(asText(editProp?.monthlyRent));
+
   const [securityDeposit, setSecurityDeposit] = React.useState(asText(editProp?.securityDeposit));
 
   // Possession
-  const [possession,     setPossession]     = React.useState(asText(editProp?.possession));
-  const [possessionDate, setPossessionDate] = React.useState(asText(editProp?.possessionDate));
-  const [propertyAge,    setPropertyAge]    = React.useState(asText(editProp?.propertyAge));
+  const [possession,        setPossession]        = React.useState(asText(editProp?.possession));
+  const [possessionDateObj, setPossessionDateObj] = React.useState<Date|undefined>(
+    editProp?.possessionDate ? new Date(editProp.possessionDate as any) : undefined,
+  );
+  const [showDatePicker,    setShowDatePicker]    = React.useState(false);
+  const [propertyAge,       setPropertyAge]       = React.useState(asText(editProp?.propertyAge));
 
   // Documents
+  const [docType,   setDocType]   = React.useState<DocType>('Resale');
   const [documents, setDocuments] = React.useState<string[]>(asArr(editProp?.documents));
 
   // Building
@@ -223,15 +253,19 @@ export default function AddPropertyScreen() {
 
   const isRent = listingType === 'Rent';
 
+  const possessionDateStr = possessionDateObj
+    ? possessionDateObj.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+    : '';
+
   const validate = () => {
-    if (!projectName.trim())    return 'Society/Project Name is required';
-    if (!propertyType)          return 'Property Type is required';
-    if (!location.trim())       return 'Location is required';
-    if (!price.trim())          return 'Price is required';
-    if (!floor && propertyType!=='Plot') return 'Floor is required';
-    if (!sanction)              return 'Sanction is required';
-    if (!parking)               return 'Parking is required';
-    if (!water)                 return 'Water source is required';
+    if (!projectName.trim())              return 'Society/Project Name is required';
+    if (!propertyType)                    return 'Property Type is required';
+    if (!location.trim())                 return 'Location is required';
+    if (!price.trim())                    return 'Price is required';
+    if (!floor && propertyType!=='Plot')  return 'Floor is required';
+    if (!sanction)                        return 'Sanction is required';
+    if (!parking)                         return 'Parking is required';
+    if (!water)                           return 'Water source is required';
     return null;
   };
 
@@ -242,10 +276,10 @@ export default function AddPropertyScreen() {
     const payload: Partial<Property> = {
       projectName, listingType: listingType as 'Sale'|'Rent',
       propertyType, location, nearbyLocalities,
-      price, maintenance: maintenance||undefined,
-      monthlyRent: isRent&&monthlyRent ? monthlyRent : undefined,
+      price,
+      maintenance: maintenance||undefined,
       securityDeposit: isRent&&securityDeposit ? securityDeposit : undefined,
-      possession: possession as any, possessionDate: possession==='Under Construction'&&possessionDate ? possessionDate : undefined,
+      possession: possession as any, possessionDate: possession==='Under Construction'&&possessionDateStr ? possessionDateStr : undefined,
       propertyAge: propertyAge||undefined,
       documents,
       floor, carpetArea, buildupArea,
@@ -258,8 +292,28 @@ export default function AddPropertyScreen() {
 
     try {
       setSaving(true);
+      let propertyId = editProp?._id;
       if (isEdit) await updateProperty(editProp!._id, payload);
-      else        await createProperty(payload);
+      else {
+        const created = await createProperty(payload);
+        propertyId = created?._id;
+      }
+
+      // Upload attached documents after the property exists
+      if (pendingDocs.length) {
+        if (!propertyId) {
+          Alert.alert('Property saved', 'Documents could not be uploaded. Open the property, tap Edit and add them again.');
+        } else {
+          try {
+            await uploadDocuments(propertyId, pendingDocs.map(d=>({uri:d.uri,name:d.name,type:d.mimeType})));
+          } catch (e:any) {
+            Alert.alert(
+              'Property saved',
+              `But the documents failed to upload: ${e?.response?.data?.message || e.message}\n\nOpen the property, tap Edit and add them again.`,
+            );
+          }
+        }
+      }
       navigation.goBack();
     } catch (e:any) {
       Alert.alert('Error', e?.response?.data?.message || e.message);
@@ -278,8 +332,8 @@ export default function AddPropertyScreen() {
         </TouchableOpacity>
       </View>
 
-      <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView style={{flex:1}} behavior="padding">
+        <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
 
           {/* ═══ 1 — Listing Type & Identity ════════════════════════════ */}
           <SectionHeader icon="pricetag" title="Listing Details"/>
@@ -304,14 +358,14 @@ export default function AddPropertyScreen() {
           {/* ═══ 2 — Price ═══════════════════════════════════════════════ */}
           <SectionHeader icon="cash" title={isRent ? 'Rent & Deposit' : 'Price'}/>
           <View style={s.section}>
-            <PriceField label="Listing Price (₹)" required value={price} onChange={setPrice}/>
+            <PriceField label={isRent ? 'Expected Rent / Asking Price (₹)' : 'Listing Price (₹)'} required value={price} onChange={setPrice}/>
             {isRent && (
               <>
-                <PriceField label="Monthly Rent (₹)" hint="optional" value={monthlyRent} onChange={setMonthlyRent} suffix="/mo"/>
-                <PriceField label="Security Deposit (₹)" hint="optional" value={securityDeposit} onChange={setSecurityDeposit}/>
+                
+                <PriceField label="Security Deposit (₹)" value={securityDeposit} onChange={setSecurityDeposit}/>
               </>
             )}
-            <PriceField label="Maintenance Charges (₹/month)" hint="optional" value={maintenance} onChange={setMaintenance} suffix="/mo"/>
+            <PriceField label="Maintenance Charges (₹/month)"  value={maintenance} onChange={setMaintenance} suffix="/mo"/>
           </View>
 
           {/* ═══ 3 — Possession ══════════════════════════════════════════ */}
@@ -322,7 +376,36 @@ export default function AddPropertyScreen() {
             </Field>
             {possession==='Under Construction' && (
               <Field label="Expected Possession Date" hint="optional">
-                <TInput value={possessionDate} onChange={setPossessionDate} placeholder="e.g. December 2025"/>
+                <TouchableOpacity style={s.dateBtn} onPress={()=>setShowDatePicker(true)}>
+                  <Ionicons name="calendar-outline" size={16} color={possessionDateObj?colors.primary:colors.textLight}/>
+                  <Text style={possessionDateObj?s.dateVal:s.datePlaceholder}>
+                    {possessionDateObj
+                      ? possessionDateObj.toLocaleDateString('en-IN',{month:'long',year:'numeric'})
+                      : 'Select expected date'}
+                  </Text>
+                  {possessionDateObj&&(
+                    <TouchableOpacity onPress={()=>setPossessionDateObj(undefined)} hitSlop={{top:8,bottom:8,left:8,right:8}}>
+                      <Ionicons name="close-circle" size={16} color={colors.textLight}/>
+                    </TouchableOpacity>
+                  )}
+                </TouchableOpacity>
+                {showDatePicker&&(
+                  <DateTimePicker
+                    value={possessionDateObj||new Date()}
+                    mode="date"
+                    display={Platform.OS==='ios'?'spinner':'default'}
+                    minimumDate={new Date()}
+                    onChange={(_evt,date)=>{
+                      if(Platform.OS!=='ios') setShowDatePicker(false);
+                      if(date) setPossessionDateObj(date);
+                    }}
+                  />
+                )}
+                {showDatePicker&&Platform.OS==='ios'&&(
+                  <TouchableOpacity style={s.dateDoneBtn} onPress={()=>setShowDatePicker(false)}>
+                    <Text style={s.dateDoneText}>Done</Text>
+                  </TouchableOpacity>
+                )}
               </Field>
             )}
             <Field label="Property Age">
@@ -379,8 +462,27 @@ export default function AddPropertyScreen() {
           {/* ═══ 6 — Documents ════════════════════════════════════════════ */}
           <SectionHeader icon="document-text" title="Documents Available"/>
           <View style={s.section}>
-            <Text style={s.subText}>Select all documents the seller has available</Text>
-            <MultiPicker options={DOCUMENT_OPTIONS} values={documents} onChange={setDocuments}/>
+            {/* Resale / New toggle */}
+            <Field label="Property Category" required>
+              <View style={s.docTypeRow}>
+                {DOC_TYPES.map(dt=>(
+                  <TouchableOpacity
+                    key={dt}
+                    style={[s.docTypeBtn, docType===dt&&s.docTypeBtnActive]}
+                    onPress={()=>{ setDocType(dt); setDocuments([]); }}
+                  >
+                    <Ionicons
+                      name={dt==='Resale'?'swap-horizontal-outline':'sparkles-outline'}
+                      size={14}
+                      color={docType===dt?colors.white:colors.textSecondary}
+                    />
+                    <Text style={[s.docTypeText, docType===dt&&s.docTypeTextActive]}>{dt}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </Field>
+            <Text style={s.subText}>Select all documents the {docType==='Resale'?'seller':'developer'} has available</Text>
+            <MultiPicker options={DOCUMENT_OPTIONS_MAP[docType]} values={documents} onChange={setDocuments}/>
           </View>
 
           {/* ═══ 7 — Contact ══════════════════════════════════════════════ */}
@@ -397,8 +499,20 @@ export default function AddPropertyScreen() {
               <TInput value={gmapsLink} onChange={setGmapsLink} placeholder="https://maps.google.com/..."/>
             </Field>
             <Field label="Notes">
-              <TInput value={notes} onChange={setNotes} placeholder="Any additional notes…" multiline/>
+              <TInput value={notes} onChange={setNotes} placeholder="Any additional notes…" multiline onFocus={()=>setTimeout(()=>scrollRef.current?.scrollToEnd({animated:true}),300)}/>
             </Field>
+          </View>
+
+          {/* ═══ 8 — Upload Documents ═════════════════════════════════════ */}
+          <SectionHeader icon="cloud-upload" title="Upload Documents (Optional)"/>
+          <View style={s.section}>
+            <PropertyDocumentsUploader
+              existing={existingDocs}
+              pending={pendingDocs}
+              onPendingChange={setPendingDocs}
+              onDeleteExisting={isEdit ? handleDeleteExistingDoc : undefined}
+              disabled={saving}
+            />
           </View>
 
           {/* Save */}
@@ -422,7 +536,7 @@ const s = StyleSheet.create({
   navTitle:     { flex:1, fontSize:typography.lg, fontWeight:typography.bold, color:colors.textPrimary },
   saveHdrBtn:   { backgroundColor:colors.primary, paddingHorizontal:spacing.md, paddingVertical:spacing.xs, borderRadius:10 },
   saveHdrText:  { color:colors.white, fontWeight:typography.semiBold, fontSize:typography.sm },
-  scroll:       { padding:spacing.base, paddingBottom:40 },
+  scroll:       { padding:spacing.base, paddingBottom:120 },
   sectionHeader:{ flexDirection:'row', alignItems:'center', gap:spacing.sm, marginTop:spacing.lg, marginBottom:spacing.xs },
   sectionTitle: { fontSize:typography.base, fontWeight:typography.bold, color:colors.textPrimary },
   section:      { backgroundColor:colors.white, borderRadius:16, padding:spacing.base, gap:spacing.sm, elevation:1, shadowColor:'#000', shadowOffset:{width:0,height:1}, shadowOpacity:0.05, shadowRadius:3, borderWidth:1, borderColor:'#F0F0F0' },
@@ -450,6 +564,18 @@ const s = StyleSheet.create({
   dropItemActive:{ backgroundColor:colors.primaryLight||'#EEF4FF' },
   dropItemText: { fontSize:typography.sm, color:colors.textPrimary },
   subText:      { fontSize:typography.xs, color:colors.textLight, marginBottom:4 },
+  // Date picker
+  dateBtn:      { flexDirection:'row', alignItems:'center', gap:spacing.sm, backgroundColor:'#F8F8F8', borderRadius:10, borderWidth:1, borderColor:colors.border, paddingHorizontal:spacing.sm, paddingVertical:11 },
+  dateVal:      { flex:1, fontSize:typography.sm, color:colors.textPrimary },
+  datePlaceholder:{ flex:1, fontSize:typography.sm, color:colors.textLight },
+  dateDoneBtn:  { alignSelf:'flex-end', marginTop:6, paddingHorizontal:spacing.md, paddingVertical:6, backgroundColor:colors.primary, borderRadius:8 },
+  dateDoneText: { color:colors.white, fontSize:typography.sm, fontWeight:typography.semiBold },
+  // Document type toggle
+  docTypeRow:   { flexDirection:'row', gap:spacing.sm },
+  docTypeBtn:   { flex:1, flexDirection:'row', alignItems:'center', justifyContent:'center', gap:6, paddingVertical:10, borderRadius:10, borderWidth:1.5, borderColor:colors.border, backgroundColor:'#F8F8F8' },
+  docTypeBtnActive:{ backgroundColor:colors.primary, borderColor:colors.primary },
+  docTypeText:  { fontSize:typography.sm, color:colors.textSecondary, fontWeight:typography.medium },
+  docTypeTextActive:{ color:colors.white, fontWeight:typography.semiBold },
   saveBtn:      { flexDirection:'row', alignItems:'center', justifyContent:'center', gap:spacing.sm, backgroundColor:colors.primary, borderRadius:16, paddingVertical:16, marginTop:spacing.xl },
   saveBtnOff:   { opacity:0.6 },
   saveBtnText:  { color:colors.white, fontSize:typography.base, fontWeight:typography.bold },

@@ -11,6 +11,7 @@ import { confirmDialog } from '../../utils/confirmDialog';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
+import CallPopupSetup from '../../callpopup/CallPopupSetup';
 
 const APP_VERSION = '1.0.0';
 
@@ -75,6 +76,9 @@ export default function SidebarScreen() {
                         </View>
                     </View>
                 </View>
+
+                {/* Caller popup (Android only — renders nothing elsewhere) */}
+                <CallPopupSetup />
 
                 {/* App Info */}
                 <Text style={styles.sectionTitle}>App Info</Text>
