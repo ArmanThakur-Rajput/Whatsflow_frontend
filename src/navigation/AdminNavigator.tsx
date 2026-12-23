@@ -1,9 +1,8 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { createStackNavigator, CardStyleInterpolators } from '@react-navigation/stack';
-import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { getStackScreenOptions, getTabScreenOptions, modalLikeOptions } from './screenOptions';
+import { renderTabBar } from '../components/common/FloatingTabBar';
 
 // Admin Screens
 import AdminDashboardScreen from '../screens/admin/AdminDashboardScreen';
@@ -33,6 +32,9 @@ import PropertyDetailScreen from '../screens/admin/properties/PropertyDetailScre
 import PropertyMasterDataScreen from '../screens/admin/properties/PropertyMasterDataScreen';
 import UploadPropertyPhotosScreen from '../screens/admin/properties/UploadPropertyPhotosScreen';
 
+import { WhatsAppTabScreen, WhatsAppSettingsScreen, WhatsAppChatScreen, withChat } from '../screens/whatsapp/WhatsAppScreens';
+const AdminLeadDetailWithChat = withChat(AdminLeadDetailScreen);
+
 // Common Screens
 import SidebarScreen from '../screens/common/SidebarScreen';
 import EditProfileScreen from '../screens/common/EditProfileScreen';
@@ -54,50 +56,18 @@ import AddNoteScreen from '../screens/employee/AddNoteScreen';
 import EditLeadScreen from '../screens/employee/EditLeadScreen';
 
 const Tab = createBottomTabNavigator();
-const Stack = createStackNavigator();
+const Stack = createNativeStackNavigator();
 
 function AdminTabs() {
-  const insets = useSafeAreaInsets();
   return (
     <Tab.Navigator
-      screenOptions={({ route }) => ({
-        headerShown: false,
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textSecondary,
-        tabBarStyle: {
-          backgroundColor: colors.white,
-          borderTopColor: colors.border,
-          height: 60 + insets.bottom,
-          paddingBottom: insets.bottom + 4,
-          paddingTop: 8,
-          elevation: 8,
-        },
-        tabBarIcon: ({ focused, color, size }) => {
-          let iconName: any;
-          if (route.name === 'AdminDashboard') {
-            iconName = focused ? 'grid' : 'grid-outline';
-          } else if (route.name === 'AdminLeads') {
-            iconName = focused ? 'list' : 'list-outline';
-          } else if (route.name === 'AdminAgent') {
-            iconName = focused ? 'sparkles' : 'sparkles-outline';
-          } else if (route.name === 'AdminProperties') {
-            iconName = focused ? 'business' : 'business-outline';
-          } else if (route.name === 'AdminProfile') {
-            iconName = focused ? 'settings' : 'settings-outline';
-          }
-          return <Ionicons name={iconName} size={size} color={color} />;
-        },
-        tabBarLabel:
-          route.name === 'AdminDashboard' ? 'Dashboard'
-            : route.name === 'AdminLeads' ? 'Leads'
-              : route.name === 'AdminAgent' ? 'AI Agent'
-                : route.name === 'AdminProperties' ? 'Properties'
-                  : 'Settings',
-      })}
+      detachInactiveScreens={false}
+      tabBar={renderTabBar}
+      screenOptions={getTabScreenOptions()}
     >
       <Tab.Screen name="AdminDashboard" component={AdminDashboardScreen} />
       <Tab.Screen name="AdminLeads" component={AdminLeadsScreen} />
-      <Tab.Screen name="AdminAgent" component={AgentScreen} />
+      <Tab.Screen name="AdminWhatsApp" component={WhatsAppTabScreen} />
       <Tab.Screen name="AdminProperties" component={AdminPropertiesScreen} />
       <Tab.Screen name="AdminProfile" component={AdminProfileScreen} />
     </Tab.Navigator>
@@ -106,19 +76,12 @@ function AdminTabs() {
 
 export default function AdminNavigator() {
   return (
-    <Stack.Navigator screenOptions={{
-      headerShown: false,
-      cardStyleInterpolator: CardStyleInterpolators.forHorizontalIOS,
-      transitionSpec: {
-        open: { animation: 'timing', config: { duration: 220 } },
-        close: { animation: 'timing', config: { duration: 180 } },
-      },
-    }}>
+    <Stack.Navigator screenOptions={getStackScreenOptions()}>
       <Stack.Screen name="AdminTabs" component={AdminTabs} />
       {/* Leads */}
       <Stack.Screen name="AddEmployee" component={AddEmployeeScreen} />
       <Stack.Screen name="EmployeeDetail" component={EmployeeDetailScreen} />
-      <Stack.Screen name="AdminLeadDetail" component={AdminLeadDetailScreen} />
+      <Stack.Screen name="AdminLeadDetail" component={AdminLeadDetailWithChat} />
       <Stack.Screen name="AssignLead" component={AssignLeadScreen} />
       <Stack.Screen name="AdminPerformance" component={PerformanceDashboardScreen} />
       <Stack.Screen name="LeadArchive" component={LeadArchiveScreen} />
@@ -140,6 +103,9 @@ export default function AdminNavigator() {
       <Stack.Screen name="AdminPropertiesList" component={AdminPropertiesScreen} />
       
       {/* Common */}
+      <Stack.Screen name="RivaAI" component={AgentScreen} />
+      <Stack.Screen name="WhatsAppSettings" component={WhatsAppSettingsScreen} />
+      <Stack.Screen name="WhatsAppChat" component={WhatsAppChatScreen} />
       <Stack.Screen name="ThemePicker" component={ThemePickerScreen} />
       <Stack.Screen name="LeadCardSettings" component={LeadCardSettingsScreen} />
       <Stack.Screen name="Sidebar" component={SidebarScreen} />

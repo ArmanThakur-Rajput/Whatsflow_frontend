@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import KeyboardSafeView from '../../components/common/KeyboardSafeView';
 import {
   View, Text, StyleSheet, ScrollView, FlatList,
-  TouchableOpacity, TextInput, Modal, ActivityIndicator, KeyboardAvoidingView, Platform,
+  TouchableOpacity, TextInput, Modal, ActivityIndicator, Platform,
   Switch, RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -98,9 +99,8 @@ function FieldEditorModal({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
+      <KeyboardSafeView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
       <View style={modalStyles.overlay}>
         <View style={modalStyles.sheet}>
@@ -210,7 +210,7 @@ function FieldEditorModal({
           </TouchableOpacity>
         </View>
       </View>
-      </KeyboardAvoidingView>
+      </KeyboardSafeView>
     </Modal>
   );
 }

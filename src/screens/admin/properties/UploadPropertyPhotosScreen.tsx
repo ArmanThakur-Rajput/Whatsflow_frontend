@@ -370,7 +370,7 @@ const styles = StyleSheet.create({
   // Grid
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   photoWrap: { width: PHOTO_SIZE, height: PHOTO_SIZE, flexGrow: 0, flexShrink: 0, borderRadius: 12, overflow: 'visible', position: 'relative' },
-  photo: { width: '100%', height: '100%', borderRadius: 12, backgroundColor: '#E2E8F0' },
+  photo: { width: '100%', height: '100%', borderRadius: 12, backgroundColor: '#E5E7EB' },
   removeBtn: { position: 'absolute', top: -8, right: -8, zIndex: 10, backgroundColor: '#fff', borderRadius: 12 },
   deletingOverlay: {
     position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)',

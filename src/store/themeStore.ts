@@ -26,10 +26,11 @@ export interface ThemePreset {
 
 export const THEME_PRESETS: ThemePreset[] = [
   {
-    id: 'sky',
-    name: 'Sky Blue',
+    // Default: crisp white surfaces, one cyan accent. Text is a cool ink, never pure black.
+    id: 'cyan',
+    name: 'Cyan & White',
     primary: '#0EA5E9',
-    primaryDark: '#0284C7',
+    primaryDark: '#0EA5E9',
     primaryLight: '#E0F2FE',
     background: '#F5F7FA',
     card: '#FFFFFF',
@@ -39,87 +40,7 @@ export const THEME_PRESETS: ThemePreset[] = [
     textPrimary: '#1A1A2E',
     textSecondary: '#6B7280',
     textLight: '#9CA3AF',
-    shadow: '#000000',
-  },
-  {
-    id: 'violet',
-    name: 'Violet',
-    primary: '#7C3AED',
-    primaryDark: '#6D28D9',
-    primaryLight: '#EDE9FE',
-    background: '#F5F3FF',
-    card: '#FFFFFF',
-    white: '#FFFFFF',
-    border: '#DDD6FE',
-    borderLight: '#F5F3FF',
-    textPrimary: '#1E1B4B',
-    textSecondary: '#6B7280',
-    textLight: '#9CA3AF',
-    shadow: '#000000',
-  },
-  {
-    id: 'emerald',
-    name: 'Emerald',
-    primary: '#059669',
-    primaryDark: '#047857',
-    primaryLight: '#D1FAE5',
-    background: '#F0FDF4',
-    card: '#FFFFFF',
-    white: '#FFFFFF',
-    border: '#A7F3D0',
-    borderLight: '#ECFDF5',
-    textPrimary: '#064E3B',
-    textSecondary: '#6B7280',
-    textLight: '#9CA3AF',
-    shadow: '#000000',
-  },
-  {
-    id: 'rose',
-    name: 'Rose',
-    primary: '#E11D48',
-    primaryDark: '#BE123C',
-    primaryLight: '#FFE4E6',
-    background: '#FFF1F2',
-    card: '#FFFFFF',
-    white: '#FFFFFF',
-    border: '#FECDD3',
-    borderLight: '#FFF1F2',
-    textPrimary: '#1A1A2E',
-    textSecondary: '#6B7280',
-    textLight: '#9CA3AF',
-    shadow: '#000000',
-  },
-  {
-    id: 'amber',
-    name: 'Amber',
-    primary: '#D97706',
-    primaryDark: '#B45309',
-    primaryLight: '#FEF3C7',
-    background: '#FFFBEB',
-    card: '#FFFFFF',
-    white: '#FFFFFF',
-    border: '#FDE68A',
-    borderLight: '#FFFBEB',
-    textPrimary: '#1A1A2E',
-    textSecondary: '#6B7280',
-    textLight: '#9CA3AF',
-    shadow: '#000000',
-  },
-  {
-    id: 'slate',
-    name: 'Slate',
-    primary: '#475569',
-    primaryDark: '#334155',
-    primaryLight: '#E2E8F0',
-    background: '#F8FAFC',
-    card: '#FFFFFF',
-    white: '#FFFFFF',
-    border: '#E2E8F0',
-    borderLight: '#F1F5F9',
-    textPrimary: '#0F172A',
-    textSecondary: '#64748B',
-    textLight: '#94A3B8',
-    shadow: '#000000',
+    shadow: '#1A1A2E',
   },
   {
     id: 'dark',
@@ -139,8 +60,8 @@ export const THEME_PRESETS: ThemePreset[] = [
   },
 ];
 
-const STORAGE_KEY = 'app_theme_id';
-const DEFAULT_THEME_ID = 'sky';
+const STORAGE_KEY = 'app_theme_id_v2'; // v2: old colourful presets were removed
+const DEFAULT_THEME_ID = 'cyan';
 
 interface ThemeStore {
   activeThemeId: string;
@@ -183,13 +104,13 @@ export const useThemeStore = create<ThemeStore>((set) => ({
 // Semantic colors — fixed across all themes (status chips carry meaning)
 // ─────────────────────────────────────────────────────────────────────────────
 export const semanticColors = {
-  error: '#EF4444',
-  success: '#10B981',
-  warning: '#F59E0B',
+  error: '#DC2626',
+  success: '#059669',
+  warning: '#D97706',
   statusNew: '#6B7280',
-  statusInterested: '#EF4444',
-  statusContacted: '#F59E0B',
-  statusNotInterested: '#3B82F6',
+  statusInterested: '#0EA5E9',
+  statusContacted: '#D97706',
+  statusNotInterested: '#6B7280',
   statusBooked: '#059669',
-  pending: '#D97706',
+  pending: '#B45309',
 };

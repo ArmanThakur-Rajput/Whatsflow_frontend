@@ -18,10 +18,10 @@ import axiosInstance from '../../api/axiosInstance';
 import { confirmDialog } from '../../utils/confirmDialog';
 
 const STATUS_COLORS: Record<string, string> = {
-  'New': '#6B7280',
-  'Interested': '#EF4444',
-  'Contacted': '#F59E0B',
-  'Not Interested': '#3B82F6',
+  'New': '#64748B',
+  'Interested': '#6366F1',
+  'Contacted': '#0EA5E9',
+  'Not Interested': '#EF4444',
   'Pending': '#D97706',
 };
 
@@ -300,14 +300,13 @@ export default function LeadDetailScreen() {
           ) : null}
           <TouchableOpacity
             style={[styles.statusBadge,
-            { backgroundColor: statusColor + '20' }]}
+            { backgroundColor: statusColor }]}
             onPress={() => setShowStatusModal(true)}
           >
-            <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-            <Text style={[styles.statusText, { color: statusColor }]}>
+            <Text style={[styles.statusText, { color: '#FFFFFF' }]}>
               {lead.status}
             </Text>
-            <Ionicons name="chevron-down" size={14} color={statusColor} />
+            <Ionicons name="chevron-down" size={14} color="#FFFFFF" />
           </TouchableOpacity>
 
         </View>
@@ -327,7 +326,7 @@ export default function LeadDetailScreen() {
         {/* Quick Actions */}
         <View style={styles.actionRow}>
           <TouchableOpacity style={styles.actionBtn} onPress={handleCall}>
-            <View style={[styles.actionIcon, { backgroundColor: '#e8f3f5' }]}>
+            <View style={[styles.actionIcon, { backgroundColor: colors.primaryLight }]}>
               <Ionicons name="call" size={22} color={colors.primary} />
             </View>
             <Text style={styles.actionLabel}>Call</Text>
@@ -342,12 +341,24 @@ export default function LeadDetailScreen() {
 
           <TouchableOpacity
             style={styles.actionBtn}
+            onPress={() => navigation.navigate('WhatsAppChat', { leadId: lead._id })}
+            accessibilityRole="button"
+            accessibilityLabel="Open in-app WhatsApp chat"
+          >
+            <View style={[styles.actionIcon, { backgroundColor: colors.primaryLight }]}>
+              <Ionicons name="chatbubbles" size={22} color={colors.primary} />
+            </View>
+            <Text style={styles.actionLabel}>Chat</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.actionBtn}
             onPress={() =>
               navigation.navigate('AddNote', { leadId: lead._id })
             }
           >
-            <View style={[styles.actionIcon, { backgroundColor: '#EEF2FF' }]}>
-              <Ionicons name="create" size={22} color="#6366F1" />
+            <View style={[styles.actionIcon, { backgroundColor: colors.primaryLight }]}>
+              <Ionicons name="create" size={22} color={colors.primary} />
             </View>
             <Text style={styles.actionLabel}>Add Note</Text>
           </TouchableOpacity>
@@ -583,6 +594,8 @@ const styles = StyleSheet.create({
   profileCard: {
     backgroundColor: colors.white, alignItems: 'center',
     padding: spacing.xl, marginBottom: spacing.sm, gap: spacing.sm,
+    marginHorizontal: spacing.base, marginTop: spacing.sm, borderRadius: 20,
+    borderWidth: 1, borderColor: colors.border,
   },
   avatarLarge: {
     width: 80, height: 80, borderRadius: 40,
@@ -607,7 +620,7 @@ const styles = StyleSheet.create({
   statusText: { fontSize: typography.sm, fontWeight: typography.semiBold },
   visitorDateBtn: {
     flexDirection: 'row', alignItems: 'center',
-    gap: spacing.sm, backgroundColor: '#06B6D4',
+    gap: spacing.sm, backgroundColor: colors.primary,
     paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
     borderRadius: 20, marginTop: spacing.xs,
   },
@@ -622,7 +635,7 @@ const styles = StyleSheet.create({
   },
   actionBtn: { alignItems: 'center', gap: spacing.xs },
   actionIcon: {
-    width: 52, height: 52, borderRadius: 16,
+    width: 46, height: 46, borderRadius: 14,
     justifyContent: 'center', alignItems: 'center',
   },
   actionLabel: {
@@ -672,7 +685,7 @@ const styles = StyleSheet.create({
   noteItem: {
     backgroundColor: colors.background, borderRadius: 10,
     padding: spacing.md, marginBottom: spacing.sm,
-    borderLeftWidth: 3, borderLeftColor: colors.primary,
+    borderWidth: 1, borderColor: colors.border,
   },
   noteHeader: {
     flexDirection: 'row', alignItems: 'center',
@@ -693,13 +706,13 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: '#EF4444',
+    borderColor: colors.error,
     backgroundColor: '#FEF2F2',
   },
   deleteBtnText: {
     fontSize: typography.base,
     fontWeight: typography.semiBold,
-    color: '#EF4444',
+    color: colors.error,
   },
   modalOverlay: {
     flex: 1,

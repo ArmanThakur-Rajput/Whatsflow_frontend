@@ -13,15 +13,17 @@ import axiosInstance from '../../api/axiosInstance';
 import { useLeadStore } from '../../store/leadStore';
 import { useCustomFieldStore } from '../../store/customFieldStore';
 import { colors } from '../../theme/colors';
+import { LinearGradient } from 'expo-linear-gradient';
+import { GlassBackground, GlassCard, glassTokens, MONO } from '../../components/glass';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { LeadStatus } from '../../types/lead.types';
 
 const STATUS_COLORS: Record<string, string> = {
-  'New': '#6B7280',
-  'Interested': '#EF4444',
-  'Contacted': '#F59E0B',
-  'Not Interested': '#3B82F6',
+  'New': '#64748B',
+  'Interested': '#6366F1',
+  'Contacted': '#0EA5E9',
+  'Not Interested': '#EF4444',
   'Pending': '#D97706',
   'Deleted': '#9CA3AF',
 };
@@ -39,17 +41,19 @@ const TIMELINE_ICONS: Record<string, string> = {
   appointment_set: 'time',
 };
 
-const InfoRow = ({ icon, label, value }: any) => (
-  <View style={styles.infoRow}>
-    <View style={styles.infoIcon}>
-      <Ionicons name={icon} size={16} color={colors.primary} />
+const InfoRow = ({ icon, label, value, mono, last }: any) => {
+  const g = glassTokens();
+  const empty = !value;
+  return (
+    <View style={[styles.infoRow, !last && { borderBottomWidth: 1, borderBottomColor: g.divider }]}>
+      <Ionicons name={icon} size={20} color={g.primaryDark} />
+      <View style={styles.infoContent}>
+        <Text style={[styles.infoLabel, { color: g.mute }]}>{label}</Text>
+        <Text style={[styles.infoValue, { color: empty ? g.mute : g.ink }, mono && !empty && styles.mono]}>{value || '—'}</Text>
+      </View>
     </View>
-    <View style={styles.infoContent}>
-      <Text style={styles.infoLabel}>{label}</Text>
-      <Text style={styles.infoValue}>{value || '—'}</Text>
-    </View>
-  </View>
-);
+  );
+};
 
 function formatCustomFieldValue(value: any, type: string): string {
   if (value === undefined || value === null || value === '') return '';
@@ -90,11 +94,13 @@ export default function AdminLeadDetailScreen() {
 
   if (isLoading || !lead) {
     return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.loading}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
-      </SafeAreaView>
+      <GlassBackground>
+        <SafeAreaView style={styles.container}>
+          <View style={styles.loading}>
+            <ActivityIndicator size="large" color={colors.primary} />
+          </View>
+        </SafeAreaView>
+      </GlassBackground>
     );
   }
 
@@ -200,132 +206,120 @@ export default function AdminLeadDetailScreen() {
   // visitorTime lead pe stored hai
   const visitorTime = (lead as any).visitorTime;
 
+  const g = glassTokens();
+
   return (
+    <GlassBackground>
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
+        <TouchableOpacity style={styles.headerBtn} onPress={() => navigation.goBack()}
+          accessibilityRole="button" accessibilityLabel="Back to leads">
+          <Ionicons name="arrow-back" size={22} color={g.ink} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Lead Details</Text>
+        <Text style={[styles.headerTitle, { color: g.ink }]} accessibilityRole="header">Lead Details</Text>
         <View style={styles.headerRight}>
           <TouchableOpacity
-            style={styles.editHeaderBtn}
+            style={styles.headerBtn}
             onPress={() => navigation.navigate('EditLead', { leadId })}
+            accessibilityRole="button" accessibilityLabel="Edit lead"
           >
-            <Ionicons name="pencil-outline" size={18} color={colors.primary} />
+            <Ionicons name="create-outline" size={21} color={g.primaryDark} />
           </TouchableOpacity>
           <TouchableOpacity
-            style={styles.assignHeaderBtn}
+            style={styles.headerBtn}
             onPress={() => navigation.navigate('AssignLead', {
               leadId: lead._id,
               currentEmployee: lead.assignedTo,
             })}
+            accessibilityRole="button" accessibilityLabel="Transfer lead"
           >
-            <Ionicons name="swap-horizontal" size={20} color={colors.primary} />
+            <Ionicons name="swap-horizontal" size={21} color={g.primaryDark} />
           </TouchableOpacity>
         </View>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
 
-        {/* Profile */}
-        <View style={styles.profileCard}>
+        {/* Hero profile */}
+        <GlassCard radius={24} style={styles.profileCard}>
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>
-              {lead.name?.charAt(0).toUpperCase()}
-            </Text>
+            <Ionicons name="person" size={32} color="#fff" />
           </View>
-          <Text style={styles.leadName}>{lead.name}</Text>
-          <Text style={styles.leadPhone}>{lead.phone}</Text>
+          <Text style={[styles.leadName, { color: g.ink }]}>{lead.name}</Text>
+          <Text style={[styles.leadPhone, { color: g.body }]}>{lead.phone}</Text>
           {lead.secondaryPhone ? (
-            <Text style={styles.leadPhone}>📱 {lead.secondaryPhone}</Text>
+            <Text style={[styles.leadPhone, { color: g.body }]}>{lead.secondaryPhone}</Text>
           ) : null}
-          <TouchableOpacity
-            style={[styles.statusBadge, { backgroundColor: statusColor + '20' }]}
-            onPress={() => setShowStatusModal(true)}
-          >
-            <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-            <Text style={[styles.statusText, { color: statusColor }]}>{lead.status}</Text>
-            <Ionicons name="chevron-down" size={14} color={statusColor} />
-          </TouchableOpacity>
 
-          {/* Assigned To */}
-          <View style={styles.assignedBadge}>
-            <Ionicons name="person-outline" size={14} color={colors.textSecondary} />
-            <Text style={styles.assignedText}>
-              {typeof lead.assignedTo === 'object'
-                ? (lead.assignedTo as any)?.name || 'Unassigned'
-                : 'Unassigned'}
-            </Text>
+          <View style={styles.pillRow}>
+            <TouchableOpacity
+              style={[styles.pill, { backgroundColor: statusColor, borderColor: statusColor }]}
+              onPress={() => setShowStatusModal(true)}
+              accessibilityRole="button" accessibilityLabel={`Status ${lead.status}. Tap to change`}
+            >
+              <Text style={[styles.pillText, { color: '#FFFFFF' }]}>{lead.status}</Text>
+              <Ionicons name="chevron-down" size={15} color="#FFFFFF" />
+            </TouchableOpacity>
+
+            <View style={[styles.pill, { backgroundColor: g.chip, borderColor: g.border }]}>
+              <Ionicons name="person-outline" size={14} color={g.faint} />
+              <Text style={[styles.pillText, { color: g.body }]}>
+                {typeof lead.assignedTo === 'object'
+                  ? (lead.assignedTo as any)?.name || 'Unassigned'
+                  : 'Unassigned'}
+              </Text>
+            </View>
           </View>
 
-          {/* Visitor Date + Time badge — tap to edit */}
+          {/* Visitor date + time — tap to edit */}
           <TouchableOpacity
-            style={styles.visitorDateBtn}
+            activeOpacity={0.9}
             onPress={() => setShowDatePicker(true)}
+            style={{ alignSelf: 'stretch', marginTop: 16 }}
+            accessibilityRole="button" accessibilityLabel="Set visitor date and time"
           >
-            <Ionicons name="calendar" size={14} color={colors.white} />
-            <Text style={styles.visitorDateText}>
-              {lead.visitorDate
-                ? `${lead.visitorDate}${visitorTime ? `  🕐 ${visitorTime}` : ''}`
-                : 'Set Visitor Date & Time'}
-            </Text>
+            <LinearGradient
+              colors={[colors.primary, colors.primaryDark]}
+              start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+              style={styles.visitorDateBtn}
+            >
+              <Ionicons name="calendar-outline" size={18} color="#fff" />
+              <Text style={styles.visitorDateText}>
+                {lead.visitorDate
+                  ? `${lead.visitorDate}${visitorTime ? `  •  ${visitorTime}` : ''}`
+                  : 'Set Visitor Date & Time'}
+              </Text>
+            </LinearGradient>
           </TouchableOpacity>
-        </View>
+        </GlassCard>
 
-        {/* Quick Actions */}
-        <View style={styles.actionRow}>
-          <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={() => Linking.openURL(`tel:${lead.phone}`)}
-          >
-            <View style={[styles.actionIcon, { backgroundColor: '#e3f5f8' }]}>
-              <Ionicons name="call" size={22} color={colors.primary} />
-            </View>
-            <Text style={styles.actionLabel}>Call</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={() => Linking.openURL(`https://wa.me/91${lead.phone}`)}
-          >
-            <View style={[styles.actionIcon, { backgroundColor: '#E8FFF1' }]}>
-              <Ionicons name="logo-whatsapp" size={22} color="#25D366" />
-            </View>
-            <Text style={styles.actionLabel}>WhatsApp</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={() => navigation.navigate('AddNote', { leadId: lead._id })}
-          >
-            <View style={[styles.actionIcon, { backgroundColor: '#EEF2FF' }]}>
-              <Ionicons name="document-text" size={22} color="#6366F1" />
-            </View>
-            <Text style={styles.actionLabel}>Add Note</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={() => setShowTimelineModal(true)}
-          >
-            <View style={[styles.actionIcon, { backgroundColor: '#FEF9E7' }]}>
-              <Ionicons name="time" size={22} color="#F59E0B" />
-            </View>
-            <Text style={styles.actionLabel}>Timeline</Text>
-          </TouchableOpacity>
-        </View>
+        {/* Quick actions (plain icons, 5 columns) */}
+        <GlassCard radius={16} style={styles.actionRow}>
+          {([
+            { label: 'Call', icon: 'call-outline', color: g.primaryDark, onPress: () => Linking.openURL(`tel:${lead.phone}`) },
+            { label: 'WhatsApp', icon: 'chatbubble-outline', color: g.emerald, onPress: () => Linking.openURL(`https://wa.me/91${lead.phone}`) },
+            { label: 'Chat', icon: 'chatbubbles-outline', color: colors.primary, onPress: () => navigation.navigate('WhatsAppChat', { leadId: lead._id }) },
+            { label: 'Add Note', icon: 'document-text-outline', color: colors.primary, onPress: () => navigation.navigate('AddNote', { leadId: lead._id }) },
+            { label: 'Timeline', icon: 'time-outline', color: g.amber, onPress: () => setShowTimelineModal(true) },
+          ] as const).map((a) => (
+            <TouchableOpacity key={a.label} style={styles.actionBtn} onPress={a.onPress}
+              accessibilityRole="button" accessibilityLabel={a.label} activeOpacity={0.7}>
+              <Ionicons name={a.icon as any} size={22} color={a.color} />
+              <Text style={[styles.actionLabel, { color: g.body }]} numberOfLines={1}>{a.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </GlassCard>
 
         {/* Customer Info */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Customer Information</Text>
-          <InfoRow icon="person" label="Name" value={lead.name} />
-          <InfoRow icon="call" label="Primary Phone" value={lead.phone} />
+        <GlassCard radius={24} style={styles.card}>
+          <Text style={[styles.cardTitle, { color: g.ink }]}>Customer Information</Text>
+          <InfoRow icon="person-outline" label="Name" value={lead.name} />
+          <InfoRow icon="call-outline" label="Primary Phone" value={lead.phone} mono />
           {lead.secondaryPhone ? (
-            <InfoRow icon="call-outline" label="Secondary Phone" value={lead.secondaryPhone} />
+            <InfoRow icon="call-outline" label="Secondary Phone" value={lead.secondaryPhone} mono />
           ) : null}
-          <InfoRow icon="mail" label="Email" value={lead.email} />
-          <InfoRow icon="location" label="City" value={lead.city} />
+          <InfoRow icon="mail-outline" label="Email" value={lead.email} />
+          <InfoRow icon="location-outline" label="City" value={lead.city} last={!(lead.customFields && Object.keys(lead.customFields as any).length)} />
           {lead.customFields && Object.entries(
             lead.customFields instanceof Map
               ? Object.fromEntries(lead.customFields)
@@ -345,45 +339,45 @@ export default function AdminLeadDetailScreen() {
                 />
               );
             })}
-        </View>
+        </GlassCard>
 
         {/* Lead Info */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Lead Information</Text>
-          <InfoRow icon="globe" label="Source" value={lead.source} />
-          <InfoRow icon="megaphone" label="Campaign" value={lead.campaign} />
-          <InfoRow icon="time-outline" label="Created"
+        <GlassCard radius={24} style={styles.card}>
+          <Text style={[styles.cardTitle, { color: g.ink }]}>Lead Information</Text>
+          <InfoRow icon="globe-outline" label="Source" value={lead.source} />
+          <InfoRow icon="megaphone-outline" label="Campaign" value={lead.campaign} />
+          <InfoRow icon="time-outline" label="Created" last
             value={new Date(lead.createdAt).toLocaleDateString('en-IN', {
               day: 'numeric', month: 'short', year: 'numeric'
             })} />
-        </View>
+        </GlassCard>
 
         {/* Visitor Section */}
         {(lead.visitorDate || visitorTime) && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Visitor Schedule</Text>
+          <GlassCard radius={24} style={styles.card}>
+            <Text style={[styles.cardTitle, { color: g.ink }]}>Visitor Schedule</Text>
             {lead.visitorDate ? (
-              <InfoRow icon="calendar" label="Visitor Date" value={lead.visitorDate} />
+              <InfoRow icon="calendar-outline" label="Visitor Date" value={lead.visitorDate} last={!visitorTime} />
             ) : null}
             {visitorTime ? (
-              <InfoRow icon="time" label="Visitor Time" value={visitorTime} />
+              <InfoRow icon="time-outline" label="Visitor Time" value={visitorTime} last />
             ) : null}
-          </View>
+          </GlassCard>
         )}
 
         {/* Notes */}
         {lead.notes && lead.notes.length > 0 && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Notes ({lead.notes.length})</Text>
+          <GlassCard radius={24} style={styles.card}>
+            <Text style={[styles.cardTitle, { color: g.ink }]}>Notes ({lead.notes.length})</Text>
             {(lead.notes as any[]).map((note, index) => (
-              <View key={index} style={styles.noteItem}>
-                <Text style={styles.noteContent}>{note.content}</Text>
-                <Text style={styles.noteTime}>
+              <View key={index} style={[styles.noteItem, { backgroundColor: g.chip, borderColor: g.border }]}>
+                <Text style={[styles.noteContent, { color: g.ink }]}>{note.content}</Text>
+                <Text style={[styles.noteTime, { color: g.mute }]}>
                   {new Date(note.createdAt).toLocaleDateString('en-IN')}
                 </Text>
               </View>
             ))}
-          </View>
+          </GlassCard>
         )}
 
         <View style={{ height: spacing.xl }} />
@@ -499,116 +493,57 @@ export default function AdminLeadDetailScreen() {
         </TouchableOpacity>
       </Modal>
     </SafeAreaView>
+    </GlassBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: 'transparent' },
   loading: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  scroll: { paddingHorizontal: spacing.base, paddingTop: 4, gap: 14 },
   header: {
     flexDirection: 'row', alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.base, paddingVertical: spacing.md,
-    backgroundColor: colors.white, borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    paddingHorizontal: spacing.base, paddingTop: spacing.base, paddingBottom: 12,
   },
-  backBtn: {
-    width: 40, height: 40, justifyContent: 'center',
-    alignItems: 'center', backgroundColor: colors.background,
-    borderRadius: 10,
-  },
-  headerTitle: {
-    fontSize: typography.lg, fontWeight: typography.bold,
-    color: colors.textPrimary,
-  },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  editHeaderBtn: {
-    width: 40, height: 40, justifyContent: 'center',
-    alignItems: 'center', backgroundColor: colors.primaryLight, borderRadius: 10,
-  },
-  assignHeaderBtn: {
-    width: 40, height: 40, justifyContent: 'center',
-    alignItems: 'center', backgroundColor: colors.primaryLight, borderRadius: 10,
-  },
-  profileCard: {
-    backgroundColor: colors.white, alignItems: 'center',
-    padding: spacing.xl, marginBottom: spacing.sm, gap: spacing.sm,
-  },
+  headerBtn: { width: 36, height: 36, justifyContent: 'center', alignItems: 'center' },
+  headerTitle: { fontSize: 18, fontWeight: '800' },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  profileCard: { alignItems: 'center', padding: 20 },
   avatar: {
-    width: 80, height: 80, borderRadius: 40,
-    backgroundColor: colors.primaryLight,
+    width: 64, height: 64, borderRadius: 32, backgroundColor: colors.primary,
     justifyContent: 'center', alignItems: 'center',
+    shadowColor: colors.primary, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4,
   },
-  avatarText: {
-    fontSize: typography.xxxl, fontWeight: typography.bold, color: colors.primary,
+  leadName: { fontSize: 22, fontWeight: '800', marginTop: 12, textAlign: 'center' },
+  leadPhone: { fontSize: 14, fontWeight: '500', marginTop: 4, fontFamily: MONO, fontVariant: ['tabular-nums'] },
+  pillRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 12 },
+  pill: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, borderWidth: 1,
   },
-  leadName: {
-    fontSize: typography.xl, fontWeight: typography.bold, color: colors.textPrimary,
-  },
-  leadPhone: { fontSize: typography.base, color: colors.textSecondary },
-  statusBadge: {
-    flexDirection: 'row', alignItems: 'center',
-    gap: spacing.xs, paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs, borderRadius: 20,
-  },
+  pillText: { fontSize: 12, fontWeight: '600' },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
-  statusText: { fontSize: typography.sm, fontWeight: typography.semiBold },
-  assignedBadge: {
-    flexDirection: 'row', alignItems: 'center',
-    gap: spacing.xs, backgroundColor: colors.background,
-    paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: 20,
-  },
-  assignedText: { fontSize: typography.sm, color: colors.textSecondary },
-  actionRow: {
-    flexDirection: 'row', backgroundColor: colors.white,
-    paddingVertical: spacing.md, paddingHorizontal: spacing.base,
-    marginBottom: spacing.sm, justifyContent: 'space-around',
-  },
-  actionBtn: { alignItems: 'center', gap: spacing.xs },
-  actionIcon: {
-    width: 52, height: 52, borderRadius: 16,
-    justifyContent: 'center', alignItems: 'center',
-  },
-  actionLabel: {
-    fontSize: typography.xs, color: colors.textSecondary, fontWeight: typography.medium,
-  },
-  card: {
-    backgroundColor: colors.white, marginHorizontal: spacing.base,
-    marginBottom: spacing.sm, borderRadius: 16, padding: spacing.base, elevation: 1,
-  },
-  cardTitle: {
-    fontSize: typography.md, fontWeight: typography.bold,
-    color: colors.textPrimary, marginBottom: spacing.md,
-  },
-  infoRow: {
-    flexDirection: 'row', alignItems: 'center',
-    gap: spacing.md, paddingVertical: spacing.sm,
-    borderBottomWidth: 1, borderBottomColor: colors.borderLight,
-  },
-  infoIcon: {
-    width: 36, height: 36, borderRadius: 10,
-    backgroundColor: colors.primaryLight,
-    justifyContent: 'center', alignItems: 'center',
-  },
-  infoContent: { flex: 1 },
-  infoLabel: { fontSize: typography.xs, color: colors.textSecondary },
-  infoValue: {
-    fontSize: typography.sm, fontWeight: typography.medium,
-    color: colors.textPrimary, marginTop: 2,
-  },
   visitorDateBtn: {
-    flexDirection: 'row', alignItems: 'center',
-    gap: spacing.sm, backgroundColor: '#06B6D4',
-    paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
-    borderRadius: 20, marginTop: spacing.xs,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    paddingVertical: 13, paddingHorizontal: 16, borderRadius: 16,
+    shadowColor: colors.primary, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.25, shadowRadius: 8, elevation: 3,
   },
-  visitorDateText: {
-    fontSize: typography.sm, color: colors.white, fontWeight: typography.semiBold,
-  },
+  visitorDateText: { fontSize: 14, color: '#fff', fontWeight: '700' },
+  actionRow: { flexDirection: 'row', paddingVertical: 12, paddingHorizontal: 8 },
+  actionBtn: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 4 },
+  actionLabel: { fontSize: 11, fontWeight: '600' },
+  card: { padding: 16 },
+  cardTitle: { fontSize: 16, fontWeight: '700', marginBottom: 8 },
+  infoRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 10 },
+  infoContent: { flex: 1 },
+  infoLabel: { fontSize: 11, fontWeight: '500' },
+  infoValue: { fontSize: 14, fontWeight: '600', marginTop: 1 },
+  mono: { fontFamily: MONO, fontVariant: ['tabular-nums'] },
   noteItem: {
-    backgroundColor: colors.background, borderRadius: 10,
+    borderRadius: 14,
     padding: spacing.md, marginBottom: spacing.sm,
-    borderLeftWidth: 3, borderLeftColor: colors.primary,
+    borderWidth: 1,
   },
   noteContent: { fontSize: typography.sm, color: colors.textPrimary },
   noteTime: { fontSize: typography.xs, color: colors.textSecondary, marginTop: 4 },
@@ -617,8 +552,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end',
   },
   modalContent: {
-    backgroundColor: colors.white, borderTopLeftRadius: 24,
-    borderTopRightRadius: 24, padding: spacing.base, maxHeight: '70%', paddingBottom: 50,
+    backgroundColor: colors.id === 'dark' ? colors.card : 'rgba(255,255,255,0.96)', borderTopLeftRadius: 28,
+    borderTopRightRadius: 28, padding: spacing.base, maxHeight: '70%', paddingBottom: 50,
   },
   modalTitle: {
     fontSize: typography.lg, fontWeight: typography.bold,

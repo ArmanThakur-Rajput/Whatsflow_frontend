@@ -261,7 +261,7 @@ export default function AdminVisitorsScreen() {
             </View>
           </View>
         ) : (
-          <FlatList
+          <FlatList removeClippedSubviews maxToRenderPerBatch={8}
             ref={listRef}
             data={data}
             keyExtractor={(v) => v._id}

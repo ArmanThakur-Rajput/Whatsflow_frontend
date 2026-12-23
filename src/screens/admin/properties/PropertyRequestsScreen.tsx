@@ -25,19 +25,19 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const C = {
   blue:       '#2157C9',
   blueDark:   '#1947A9',
-  blueLight:  '#EEF4FF',
+  blueLight:  '#E0F2FE',
   green:      '#16A34A',
   greenLight: '#DCFCE7',
   amber:      '#D97706',
   amberLight: '#FEF9C3',
   red:        '#DC2626',
   redLight:   '#FEE2E2',
-  ink:        '#0F172A',
+  ink:        '#1A1A2E',
   inkMid:     '#334155',
-  inkSoft:    '#64748B',
-  inkFaint:   '#94A3B8',
-  border:     '#E2E8F0',
-  surface:    '#F8FAFC',
+  inkSoft:    '#6B7280',
+  inkFaint:   '#9CA3AF',
+  border:     '#E5E7EB',
+  surface:    '#F5F7FA',
   white:      '#ffffff',
 };
 
@@ -507,7 +507,7 @@ export default function PropertyRequestsScreen() {
           </TouchableOpacity>
         </View>
       ) : (
-        <FlatList
+        <FlatList removeClippedSubviews windowSize={7} initialNumToRender={10} maxToRenderPerBatch={8}
           data={requests}
           keyExtractor={(item, i) => item.requestId || item._id || item.id || String(i)}
           renderItem={renderItem}

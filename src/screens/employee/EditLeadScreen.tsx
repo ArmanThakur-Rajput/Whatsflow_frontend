@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import KeyboardSafeView from '../../components/common/KeyboardSafeView';
 import {
     View, Text, StyleSheet, ScrollView,
-    TouchableOpacity, TextInput, KeyboardAvoidingView,
+    TouchableOpacity, TextInput,
     ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -170,7 +171,7 @@ export default function EditLeadScreen() {
                 </TouchableOpacity>
             </View>
 
-            <KeyboardAvoidingView style={{ flex: 1 }} behavior={keyboardAvoidingBehavior}>
+            <KeyboardSafeView style={{ flex: 1 }}>
                 <ScrollView
                     contentContainerStyle={[styles.content, { paddingBottom: 300 }]}
                     keyboardShouldPersistTaps="handled"
@@ -211,7 +212,7 @@ export default function EditLeadScreen() {
                         )}
                     </View>
                 </ScrollView>
-            </KeyboardAvoidingView>
+            </KeyboardSafeView>
         </SafeAreaView>
     );
 }

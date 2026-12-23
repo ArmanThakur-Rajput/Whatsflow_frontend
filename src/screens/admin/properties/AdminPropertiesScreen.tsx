@@ -377,7 +377,7 @@ export default function AdminPropertiesScreen() {
           <Text style={styles.emptySub}>Loading properties…</Text>
         </View>
       ) : (
-        <FlatList
+        <FlatList removeClippedSubviews maxToRenderPerBatch={8}
           data={filtered}
           keyExtractor={(item) => item._id}
           renderItem={renderItem}
@@ -453,7 +453,7 @@ const styles = StyleSheet.create({
   clearText:       { fontSize: typography.xs, color: colors.primary, fontWeight: typography.bold },
 
   // card
-  card:            { flexDirection: 'row', backgroundColor: colors.white, borderRadius: 16, marginBottom: spacing.md, overflow: 'hidden', elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 4, borderWidth: 1, borderColor: '#F0F0F0' },
+  card:            { flexDirection: 'row', backgroundColor: colors.white, borderRadius: 16, marginBottom: spacing.md, overflow: 'hidden', elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 4, borderWidth: 1, borderColor: '#F3F4F6' },
   cardBar:         { width: 4 },
   cardBody:        { flex: 1, padding: spacing.base },
   cardHeader:      { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
@@ -470,7 +470,7 @@ const styles = StyleSheet.create({
   typeTag:         { backgroundColor: colors.primaryLight, paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: 8 },
   typeTagText:     { fontSize: typography.xs, color: colors.primary, fontWeight: typography.semiBold },
 
-  specStrip:       { flexDirection: 'row', marginTop: spacing.sm, backgroundColor: '#F8FAFC', borderRadius: 10, borderWidth: 1, borderColor: '#EEF2F6' },
+  specStrip:       { flexDirection: 'row', marginTop: spacing.sm, backgroundColor: '#F5F7FA', borderRadius: 10, borderWidth: 1, borderColor: '#EEF2F6' },
   specCell:        { flex: 1, paddingVertical: spacing.sm, paddingHorizontal: spacing.sm, alignItems: 'center' },
   specCellDivider: { borderLeftWidth: 1, borderLeftColor: '#EEF2F6' },
   specLabel:       { fontSize: 10, color: colors.textLight, fontWeight: typography.medium },

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import KeyboardSafeView from '../../components/common/KeyboardSafeView';
 import {
   View, Text, StyleSheet, ScrollView,
-  TouchableOpacity, TextInput, KeyboardAvoidingView, ActivityIndicator,
+  TouchableOpacity, TextInput, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -128,7 +129,7 @@ export default function SuperAdminAddAdminScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={keyboardAvoidingBehavior}>
+      <KeyboardSafeView style={{ flex: 1 }}>
         <View style={styles.header}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
@@ -222,7 +223,7 @@ export default function SuperAdminAddAdminScreen() {
 
           <View style={{ height: spacing.xxxl }} />
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }

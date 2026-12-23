@@ -20,14 +20,14 @@ import {
 const B = {
   blue: colors.primary,
   blueSoft: '#EEF3FF',
-  ink: '#0F172A',
+  ink: '#1A1A2E',
   mid: '#475569',
-  soft: '#64748B',
+  soft: '#6B7280',
   line: '#E6ECF5',
   bg: '#FFFFFF',
 };
 
-const AMENITY_TINTS = ['#2563EB', '#16A34A', '#7C3AED', '#DB2777', '#EA580C', '#0891B2'];
+const AMENITY_TINTS = ['#0EA5E9', '#16A34A', '#7C3AED', '#DB2777', '#EA580C'];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -1016,7 +1016,7 @@ const styles = StyleSheet.create({
   roundBtn: {
     width: 42, height: 42, borderRadius: 21, backgroundColor: B.bg,
     borderWidth: 1, borderColor: B.line, justifyContent: 'center', alignItems: 'center',
-    elevation: 2, shadowColor: '#0F172A', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
+    elevation: 2, shadowColor: '#1A1A2E', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
   },
   topTitle: { flex: 1, fontSize: 19, fontWeight: '700', color: B.ink },
   plainBtn: { width: 36, height: 36, justifyContent: 'center', alignItems: 'center' },
@@ -1056,7 +1056,7 @@ const styles = StyleSheet.create({
 
   // Stats
   statsBar: {
-    flexDirection: 'row', backgroundColor: '#F3F6FC', borderRadius: 16,
+    flexDirection: 'row', backgroundColor: '#F5F7FA', borderRadius: 16,
     paddingVertical: 14, marginTop: 18, marginBottom: 16,
   },
   statItem: { flex: 1, alignItems: 'center', gap: 4, paddingHorizontal: 4 },
@@ -1068,7 +1068,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: B.bg, borderRadius: 18, borderWidth: 1, borderColor: B.line,
     padding: 14, marginBottom: 14,
-    elevation: 1, shadowColor: '#0F172A', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 },
+    elevation: 1, shadowColor: '#1A1A2E', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 },
   },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 },
   cardIcon: { width: 28, height: 28, borderRadius: 8, backgroundColor: B.blueSoft, justifyContent: 'center', alignItems: 'center' },
@@ -1082,7 +1082,7 @@ const styles = StyleSheet.create({
   // Key details
   kvGrid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 16 },
   kvCell: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  kvIcon: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F3F6FC', justifyContent: 'center', alignItems: 'center' },
+  kvIcon: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F5F7FA', justifyContent: 'center', alignItems: 'center' },
   kvLabel: { fontSize: 12, color: B.soft },
   kvValue: { fontSize: 14, fontWeight: '600', color: B.ink, marginTop: 1 },
 

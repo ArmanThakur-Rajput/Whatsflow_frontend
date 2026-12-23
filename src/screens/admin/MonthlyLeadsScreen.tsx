@@ -8,18 +8,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useAdminStore } from '../../store/adminStore';
 import { colors } from '../../theme/colors';
+import { getStatusChartColor } from '../../utils/leadStatus';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
-
-const STATUS_COLORS: Record<string, string> = {
-  new: '#6B7280',
-  Interested: '#EF4444',
-  Contacted: '#F59E0B',
-  'Not Interested': '#3B82F6',
-  Pending: '#D97706',
-
-  Deleted: '#9CA3AF',
-};
 
 // ─── Date label helper (local-calendar based, matches localDateKey below) ──────
 function getDateLabel(dateStr: string): string {
@@ -73,7 +64,7 @@ function groupLeadsByDate(leads: any[]) {
 
 // ─── Lead Row ─────────────────────────────────────────────────────────────────
 function LeadRow({ lead, onPress }: { lead: any; onPress: () => void }) {
-  const color = STATUS_COLORS[lead.status] || colors.textSecondary;
+  const color = getStatusChartColor(lead.status);
   return (
     <TouchableOpacity style={styles.leadRow} onPress={onPress} activeOpacity={0.7}>
       <View style={[styles.colorBar, { backgroundColor: color }]} />
@@ -194,6 +185,11 @@ export default function MonthlyLeadsScreen() {
       {/* Date-grouped SectionList */}
       <SectionList
         sections={sections}
+        removeClippedSubviews={false}
+        windowSize={11}
+        initialNumToRender={12}
+        maxToRenderPerBatch={12}
+        updateCellsBatchingPeriod={30}
         keyExtractor={(item) => item._id}
         renderSectionHeader={({ section }) => (
           <SectionHeader title={section.title} count={section.data.length} />
@@ -305,7 +301,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#F0F0F0',
+    borderColor: '#F3F4F6',
     elevation: 1,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },

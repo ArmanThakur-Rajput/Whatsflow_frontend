@@ -74,6 +74,7 @@ export default function AppNavigator({ navigationRef }: { navigationRef: React.R
       const leadId = data?.leadId;
       if (!leadId || !navigationRef?.current) return;
 
+      if (data?.type === 'whatsapp') { navigationRef.current.navigate('WhatsAppChat', { leadId }); return; }
       // Role ke hisab se sahi screen pe navigate karo
       if (user?.role === 'admin') {
         navigationRef.current.navigate('AdminLeadDetail', { leadId });

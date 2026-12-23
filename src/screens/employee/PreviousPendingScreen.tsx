@@ -53,7 +53,7 @@ export default function PreviousPendingScreen() {
 
         <Text style={styles.leadCount}>{pendingLeads.length} leads</Text>
 
-        <FlatList
+        <FlatList removeClippedSubviews={false} windowSize={11} initialNumToRender={12} maxToRenderPerBatch={12} updateCellsBatchingPeriod={30}
           data={pendingLeads}
           keyExtractor={(item) => item._id}
           renderItem={({ item }) => (

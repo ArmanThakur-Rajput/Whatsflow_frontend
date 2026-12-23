@@ -1,9 +1,10 @@
 import React, { useState, useCallback } from 'react';
+import KeyboardSafeView from '../../components/common/KeyboardSafeView';
 import {
   View, Text, StyleSheet, FlatList,
   TouchableOpacity, TextInput, RefreshControl,
   Linking, ScrollView, Modal, ActivityIndicator,
-  KeyboardAvoidingView,
+  
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -68,6 +69,9 @@ const formatLeadDate = (dateStr: string) => {
   const d = new Date(dateStr);
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 };
+
+// Leads load this many at a time (infinite scroll).
+const LEADS_PAGE_SIZE = 40;
 
 const LeadCard = React.memo(({
   lead,
@@ -346,9 +350,8 @@ const AddLeadModal = ({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={resetAndClose}>
-      <KeyboardAvoidingView
+      <KeyboardSafeView
         style={addStyles.kav}
-        behavior={keyboardAvoidingBehavior}
       >
         <TouchableOpacity style={addStyles.overlay} activeOpacity={1} onPress={resetAndClose} />
 
@@ -496,7 +499,7 @@ const AddLeadModal = ({
             </TouchableOpacity>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardSafeView>
     </Modal>
   );
 };
@@ -507,7 +510,7 @@ export default function LeadListScreen() {
 
   const {
     leads,
-    fetchLeads,
+    fetchLeads, fetchMoreLeads, isLoadingMore,
     isLoading, updateStatus, togglePin,
   } = useLeadStore();
 
@@ -564,7 +567,8 @@ useFocusEffect(
     fetchLeads({
       search: searchRef.current || undefined,
       status: getApiStatus(activeFilterRef.current),
-    });
+      limit: LEADS_PAGE_SIZE,
+    } as any);
   }, [])
 );
 
@@ -573,7 +577,8 @@ useFocusEffect(
       fetchLeads({
         search: search || undefined,
         status: getApiStatus(activeFilter),
-      });
+        limit: LEADS_PAGE_SIZE,
+      } as any);
     }, 400);
     return () => clearTimeout(timer);
   }, [search, activeFilter]);
@@ -583,7 +588,8 @@ useFocusEffect(
     await fetchLeads({
       search: search || undefined,
       status: getApiStatus(activeFilter),
-    });
+      limit: LEADS_PAGE_SIZE,
+    } as any);
     setRefreshing(false);
   };
 
@@ -594,7 +600,11 @@ useFocusEffect(
       text2: `${leadName} has been added successfully`,
       visibilityTime: 2500,
     });
-    await fetchLeads();
+    await fetchLeads({
+      search: search || undefined,
+      status: getApiStatus(activeFilter),
+      limit: LEADS_PAGE_SIZE,
+    } as any);
   };
 
   const handleUninterested = async (lead: Lead) => {
@@ -789,10 +799,20 @@ useFocusEffect(
           keyExtractor={keyExtractor}
           renderItem={renderItem}
           extraData={cardFields}
-          removeClippedSubviews={true}
-          maxToRenderPerBatch={10}
-          windowSize={5}
-          initialNumToRender={10}
+          onEndReached={fetchMoreLeads}
+          onEndReachedThreshold={0.6}
+          ListFooterComponent={
+            isLoadingMore ? (
+              <View style={{ paddingVertical: 18, alignItems: 'center' }}>
+                <ActivityIndicator size="small" color={colors.primary} />
+              </View>
+            ) : null
+          }
+          removeClippedSubviews={false}
+          maxToRenderPerBatch={12}
+          updateCellsBatchingPeriod={30}
+          windowSize={11}
+          initialNumToRender={12}
           contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 24 }]}
           showsVerticalScrollIndicator={false}
           refreshControl={

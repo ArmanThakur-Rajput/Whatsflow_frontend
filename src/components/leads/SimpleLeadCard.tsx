@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../theme/colors';
+import { getStatusPalette } from '../../utils/leadStatus';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { Lead } from '../../types/lead.types';
@@ -26,20 +27,36 @@ export const formatLeadDate = (dateStr: string) => {
 // (Previous Pending, Booked) — kept separate from LeadListScreen's internal
 // LeadCard so those screens don't depend on LeadListScreen's local state/
 // styles and can evolve independently.
-export const SimpleLeadCard = React.memo(({
-  lead,
-  onPress,
-  onTogglePin,
-  dateLabel,
-}: {
+interface SimpleLeadCardProps {
   lead: Lead;
   onPress: () => void;
   /** Omit to render this card without any pin badge/border (e.g. Pending Leads, which doesn't support pinning). */
   onTogglePin?: () => void;
   /** When provided, shown next to the source chip (e.g. created/updated date). */
   dateLabel?: string;
-}) => {
-  const { fields: cardFields, fetchSettings, hasFetched } = useLeadCardSettingsStore();
+}
+
+// Callbacks are recreated by parents every render but only capture the same lead,
+// so they are ignored here; this lets the memo actually skip work while scrolling.
+const sameLeadShallow = (a: any, b: any) => {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  for (let i = 0; i < ka.length; i++) if (a[ka[i]] !== b[ka[i]]) return false;
+  return true;
+};
+
+const SimpleLeadCardBase = ({
+  lead,
+  onPress,
+  onTogglePin,
+  dateLabel,
+}: SimpleLeadCardProps) => {
+  // Selectors: subscribe only to what this card needs (not the whole store).
+  const cardFields = useLeadCardSettingsStore((st) => st.fields);
+  const fetchSettings = useLeadCardSettingsStore((st) => st.fetchSettings);
+  const hasFetched = useLeadCardSettingsStore((st) => st.hasFetched);
 
   React.useEffect(() => {
     if (!hasFetched) fetchSettings();
@@ -59,7 +76,12 @@ export const SimpleLeadCard = React.memo(({
       dateLabel={dateLabel}
     />
   );
-});
+};
+
+export const SimpleLeadCard = React.memo(
+  SimpleLeadCardBase,
+  (p, n) => sameLeadShallow(p.lead, n.lead) && p.dateLabel === n.dateLabel && (!!p.onTogglePin === !!n.onTogglePin),
+);
 
 // ---- Legacy implementation kept below for reference (unused) ----
 const _LegacySimpleLeadCard = React.memo(({
@@ -73,7 +95,7 @@ const _LegacySimpleLeadCard = React.memo(({
   onTogglePin?: () => void;
   dateLabel?: string;
 }) => {
-  const statusColor = STATUS_COLORS[lead.status] || colors.primary;
+  const st = getStatusPalette(lead.status);
   const showPinned = !!onTogglePin && lead.isPinned;
 
   return (
@@ -93,7 +115,6 @@ const _LegacySimpleLeadCard = React.memo(({
         </TouchableOpacity>
       )}
 
-      <View style={[styles.colorBar, { backgroundColor: statusColor }]} />
       <View style={styles.cardContent}>
         <View style={styles.cardTop}>
           <View style={styles.avatarCircle}>
@@ -110,8 +131,8 @@ const _LegacySimpleLeadCard = React.memo(({
               <Text style={styles.leadCar}>🚗 {lead.car}</Text>
             ) : null}
           </View>
-          <View style={[styles.statusBadge, { backgroundColor: statusColor + '20' }]}>
-            <Text style={[styles.statusText, { color: statusColor }]}>
+          <View style={[styles.statusBadge, { backgroundColor: st.solid, borderColor: st.solid }]}>
+            <Text style={[styles.statusText, { color: '#FFFFFF' }]}>
               {lead.status}
             </Text>
           </View>
@@ -168,7 +189,6 @@ const styles = StyleSheet.create({
     alignItems: 'center', gap: 4, zIndex: 1,
   },
   pinnedText: { fontSize: 10, color: colors.white, fontWeight: typography.bold },
-  colorBar: { width: 4 },
   cardContent: { flex: 1, padding: spacing.md, gap: spacing.xs },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   avatarCircle: {
@@ -181,8 +201,9 @@ const styles = StyleSheet.create({
   leadName: { fontSize: typography.base, fontWeight: typography.semiBold, color: colors.textPrimary },
   leadPhone: { fontSize: typography.sm, color: colors.textSecondary, marginTop: 2 },
   leadCar: { fontSize: typography.xs, color: colors.primary, marginTop: 2, fontWeight: typography.medium },
-  statusBadge: { paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: 8 },
-  statusText: { fontSize: typography.xs, fontWeight: typography.semiBold },
+  statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, borderWidth: 1 },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  statusText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.2 },
   cardBottom: {
     flexDirection: 'row', justifyContent: 'space-between',
     alignItems: 'center', marginTop: 2,

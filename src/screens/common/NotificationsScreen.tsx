@@ -123,7 +123,7 @@ export default function NotificationsScreen() {
         )}
       </View>
 
-      <FlatList
+      <FlatList removeClippedSubviews windowSize={7} initialNumToRender={10} maxToRenderPerBatch={8}
         data={notifications}
         keyExtractor={(item) => item._id}
         renderItem={renderItem}

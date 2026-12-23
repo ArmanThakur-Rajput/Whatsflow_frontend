@@ -20,7 +20,7 @@ const STATUS_COLORS: Record<string, string> = {
   New: '#6B7280',
   Interested: '#EF4444',
   Contacted: '#F59E0B',
-  'Not Interested': '#3B82F6',
+  'Not Interested': '#0EA5E9',
   Pending: '#D97706',
   Deleted: '#9CA3AF',
 };
@@ -196,7 +196,7 @@ export default function EmployeeArchiveScreen() {
 
       {/* Status filter chips */}
       <View style={styles.filterRow}>
-        <FlatList
+        <FlatList removeClippedSubviews={false} windowSize={11} initialNumToRender={12} maxToRenderPerBatch={12} updateCellsBatchingPeriod={30}
           data={STATUS_FILTERS}
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -229,7 +229,7 @@ export default function EmployeeArchiveScreen() {
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
       ) : (
-        <FlatList
+        <FlatList removeClippedSubviews={false} windowSize={11} initialNumToRender={12} maxToRenderPerBatch={12} updateCellsBatchingPeriod={30}
           data={archiveLeads}
           keyExtractor={(item) => item._id}
           renderItem={renderItem}

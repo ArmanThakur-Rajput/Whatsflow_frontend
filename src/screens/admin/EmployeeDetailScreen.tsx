@@ -13,9 +13,9 @@ import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
 const STATUS_COLORS: Record<string, string> = {
-  'New Lead': '#3B82F6', 'Contacted': '#8B5CF6',
+  'New Lead': '#0EA5E9', 'Contacted': '#8B5CF6',
   'Follow Up': '#F59E0B', 'Interested': '#10B981',
-  'Visitor': '#06B6D4',
+  'Visitor': '#0EA5E9',
   'Closed': '#6B7280', 'Uninterested': '#EF4444',
 };
 

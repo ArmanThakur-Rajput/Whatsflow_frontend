@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import KeyboardSafeView from '../../components/common/KeyboardSafeView';
 import {
   View, Text, StyleSheet, ScrollView,
-  TouchableOpacity, TextInput, KeyboardAvoidingView,
+  TouchableOpacity, TextInput,
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -166,7 +167,7 @@ export default function AddLeadScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <KeyboardAvoidingView style={styles.flex} behavior={keyboardAvoidingBehavior}>
+      <KeyboardSafeView style={styles.flex}>
         <View style={styles.header}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
@@ -215,7 +216,7 @@ export default function AddLeadScreen() {
 
           <View style={styles.bottomPad} />
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }

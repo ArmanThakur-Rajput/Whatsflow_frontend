@@ -22,7 +22,7 @@ export interface Property {
   carpetArea?: string;
   buildupArea?: string;
   sanction: 'Yes' | 'No';
-  parking: 'Open' | 'Covered' | 'None';
+  parking: 'Open' | 'Covered' | 'Common' | 'None';
   water: 'Municipal Corporation' | 'Gram Panchayat' | 'Tanker' | 'Boring';
   // optional
   intent?: 'rent' | 'buy';

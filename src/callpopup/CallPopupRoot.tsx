@@ -27,11 +27,11 @@ import { last10, prettyPhone } from './phone';
 const STATUSES: LeadStatus[] = ['New', 'Interested', 'Contacted', 'Not Interested', 'Pending'];
 
 const STATUS_STYLE: Record<string, { bar: string; fg: string; bg: string }> = {
-  New:              { bar: '#6B7280', fg: '#374151', bg: '#F3F4F6' },
-  Interested:       { bar: '#EF4444', fg: '#B91C1C', bg: '#FEE2E2' },
-  Contacted:        { bar: '#F59E0B', fg: '#92400E', bg: '#FEF3C7' },
-  'Not Interested': { bar: '#3B82F6', fg: '#1D4ED8', bg: '#DBEAFE' },
-  Pending:          { bar: '#D97706', fg: '#92400E', bg: '#FFEDD5' },
+  New:              { bar: '#64748B', fg: '#FFFFFF', bg: '#64748B' },
+  Interested:       { bar: '#6366F1', fg: '#FFFFFF', bg: '#6366F1' },
+  Contacted:        { bar: '#0EA5E9', fg: '#FFFFFF', bg: '#0EA5E9' },
+  'Not Interested': { bar: '#EF4444', fg: '#FFFFFF', bg: '#EF4444' },
+  Pending:          { bar: '#D97706', fg: '#FFFFFF', bg: '#D97706' },
 };
 
 const FIELD_ICONS: Record<string, string> = {

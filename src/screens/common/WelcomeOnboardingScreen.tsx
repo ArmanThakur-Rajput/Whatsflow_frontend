@@ -11,7 +11,7 @@ type Props = { onContinue: () => void };
 const FEATURES = [
   {
     icon: 'chatbubbles-outline' as const,
-    color: '#0284C7',
+    color: '#0EA5E9',
     bg: '#E0F2FE',
     title: 'Meet RIVA — Your Personal Real Estate Agent',
     description: 'Add new properties, update existing listings and find properties through a simple conversation.',
@@ -50,13 +50,13 @@ export default function WelcomeOnboardingScreen({ onContinue }: Props) {
   const insets = useSafeAreaInsets();
   return (
     <View style={styles.root}>
-      <StatusBar barStyle="dark-content" backgroundColor="#F4F8FC" />
+      <StatusBar barStyle="dark-content" backgroundColor="#F5F7FA" />
       <ScrollView
         contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top, 16) + 10, paddingBottom: 18 }]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.brandMark}>
-          <Ionicons name="sparkles" size={36} color="#0284C7" />
+          <Ionicons name="sparkles" size={36} color="#0EA5E9" />
         </View>
         <Text style={styles.eyebrow}>KIN PROPERTY MANAGEMENT</Text>
         <Text style={styles.title}>Meet RIVA</Text>
@@ -90,22 +90,22 @@ export default function WelcomeOnboardingScreen({ onContinue }: Props) {
 }
 
 const styles = StyleSheet.create({
-  root: { ...StyleSheet.absoluteFillObject, zIndex: 9999, backgroundColor: '#F4F8FC' },
+  root: { ...StyleSheet.absoluteFillObject, zIndex: 9999, backgroundColor: '#F5F7FA' },
   content: { paddingHorizontal: 22, alignItems: 'stretch' },
   brandMark: { alignSelf: 'center', width: 72, height: 72, borderRadius: 24, backgroundColor: '#DFF3FF', alignItems: 'center', justifyContent: 'center', marginBottom: 13 },
-  eyebrow: { textAlign: 'center', color: '#0284C7', fontSize: 10, fontWeight: '800', letterSpacing: 2, marginBottom: 8 },
+  eyebrow: { textAlign: 'center', color: '#0EA5E9', fontSize: 10, fontWeight: '800', letterSpacing: 2, marginBottom: 8 },
   title: { textAlign: 'center', color: '#172033', fontSize: 32, fontWeight: '900', letterSpacing: -0.8 },
-  subtitle: { textAlign: 'center', color: '#0284C7', fontSize: 16, fontWeight: '700', marginTop: 4 },
-  intro: { textAlign: 'center', color: '#64748B', fontSize: 13, lineHeight: 19, marginTop: 10, marginBottom: 22, paddingHorizontal: 8 },
+  subtitle: { textAlign: 'center', color: '#0EA5E9', fontSize: 16, fontWeight: '700', marginTop: 4 },
+  intro: { textAlign: 'center', color: '#6B7280', fontSize: 13, lineHeight: 19, marginTop: 10, marginBottom: 22, paddingHorizontal: 8 },
   featureList: { gap: 11 },
-  featureCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 13, backgroundColor: '#FFFFFF', borderRadius: 17, borderWidth: 1, borderColor: '#E7EDF4', shadowColor: '#0F172A', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.035, shadowRadius: 7, elevation: 1 },
+  featureCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 13, backgroundColor: '#FFFFFF', borderRadius: 17, borderWidth: 1, borderColor: '#E7EDF4', shadowColor: '#1A1A2E', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.035, shadowRadius: 7, elevation: 1 },
   featureIcon: { width: 44, height: 44, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   featureCopy: { flex: 1, paddingTop: 1 },
   featureTitle: { color: '#172033', fontSize: 13, lineHeight: 18, fontWeight: '800', marginBottom: 4 },
-  featureDescription: { color: '#64748B', fontSize: 11.5, lineHeight: 17 },
+  featureDescription: { color: '#6B7280', fontSize: 11.5, lineHeight: 17 },
   tagline: { textAlign: 'center', color: '#7B8798', fontSize: 11, fontWeight: '700', letterSpacing: 0.6, marginTop: 20 },
-  footer: { paddingTop: 12, paddingHorizontal: 22, backgroundColor: '#F4F8FC', borderTopWidth: 1, borderTopColor: '#E6EDF4' },
-  continueButton: { minHeight: 52, borderRadius: 15, backgroundColor: '#079FE3', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, shadowColor: '#0284C7', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.18, shadowRadius: 8, elevation: 3 },
+  footer: { paddingTop: 12, paddingHorizontal: 22, backgroundColor: '#F5F7FA', borderTopWidth: 1, borderTopColor: '#E6EDF4' },
+  continueButton: { minHeight: 52, borderRadius: 15, backgroundColor: '#0EA5E9', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, shadowColor: '#0EA5E9', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.18, shadowRadius: 8, elevation: 3 },
   continueText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
-  footerNote: { textAlign: 'center', color: '#94A3B8', fontSize: 10, marginTop: 8 },
+  footerNote: { textAlign: 'center', color: '#9CA3AF', fontSize: 10, marginTop: 8 },
 });

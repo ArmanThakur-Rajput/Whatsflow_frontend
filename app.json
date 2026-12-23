@@ -29,7 +29,7 @@
       "./plugins/withCallPopup/index.js",
       ["expo-notifications",
       {
-        "icon": "./assets/riva.png",
+        
         "sounds": [
           "./assets/notification.wav"
         ]

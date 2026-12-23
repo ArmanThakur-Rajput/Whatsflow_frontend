@@ -1,7 +1,8 @@
 import React from 'react';
+import KeyboardSafeView from '../../../components/common/KeyboardSafeView';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  TextInput, Alert, ActivityIndicator, KeyboardAvoidingView, Platform,
+  TextInput, Alert, ActivityIndicator, Platform,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,7 +19,7 @@ import { spacing } from '../../../theme/spacing';
 const PROPERTY_TYPES   = ['1RK','1BHK','1.5 BHK','2BHK','2.5 BHK','3BHK','3.5 BHK','4BHK+','Shop','Plot','Commercial'];
 const LISTING_TYPES    = ['Sale','Rent'];
 const FURNISHING_OPTS  = ['Unfurnished','Semi-Furnished','Full Furnished'];
-const PARKING_OPTS     = ['Open','Covered','None'];
+const PARKING_OPTS     = ['Open','Covered','Common','None'];
 const WATER_OPTS       = ['Municipal Corporation','Gram Panchayat','Tanker','Boring'];
 const SANCTION_OPTS    = ['Yes','No'];
 const LIFT_OPTS        = ['Yes','No'];
@@ -332,7 +333,7 @@ export default function AddPropertyScreen() {
         </TouchableOpacity>
       </View>
 
-      <KeyboardAvoidingView style={{flex:1}} behavior="padding">
+      <KeyboardSafeView style={{flex:1}}>
         <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
 
           {/* ═══ 1 — Listing Type & Identity ════════════════════════════ */}
@@ -523,7 +524,7 @@ export default function AddPropertyScreen() {
           </TouchableOpacity>
 
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }
@@ -539,7 +540,7 @@ const s = StyleSheet.create({
   scroll:       { padding:spacing.base, paddingBottom:120 },
   sectionHeader:{ flexDirection:'row', alignItems:'center', gap:spacing.sm, marginTop:spacing.lg, marginBottom:spacing.xs },
   sectionTitle: { fontSize:typography.base, fontWeight:typography.bold, color:colors.textPrimary },
-  section:      { backgroundColor:colors.white, borderRadius:16, padding:spacing.base, gap:spacing.sm, elevation:1, shadowColor:'#000', shadowOffset:{width:0,height:1}, shadowOpacity:0.05, shadowRadius:3, borderWidth:1, borderColor:'#F0F0F0' },
+  section:      { backgroundColor:colors.white, borderRadius:16, padding:spacing.base, gap:spacing.sm, elevation:1, shadowColor:'#000', shadowOffset:{width:0,height:1}, shadowOpacity:0.05, shadowRadius:3, borderWidth:1, borderColor:'#F3F4F6' },
   field:        { gap:6 },
   label:        { fontSize:typography.xs, fontWeight:typography.semiBold, color:colors.textSecondary, textTransform:'uppercase', letterSpacing:0.4 },
   labelHint:    { textTransform:'none', letterSpacing:0, color:colors.textLight, fontWeight:'400' },
@@ -561,7 +562,7 @@ const s = StyleSheet.create({
   dropPlaceholder:{ fontSize:typography.sm, color:colors.textLight },
   dropList:     { borderWidth:1, borderColor:colors.border, borderRadius:10, backgroundColor:colors.white, marginTop:4, elevation:4, shadowColor:'#000', shadowOffset:{width:0,height:2}, shadowOpacity:0.1, shadowRadius:4 },
   dropItem:     { paddingHorizontal:spacing.base, paddingVertical:11, borderBottomWidth:1, borderBottomColor:'#F5F5F5' },
-  dropItemActive:{ backgroundColor:colors.primaryLight||'#EEF4FF' },
+  dropItemActive:{ backgroundColor:colors.primaryLight||'#E0F2FE' },
   dropItemText: { fontSize:typography.sm, color:colors.textPrimary },
   subText:      { fontSize:typography.xs, color:colors.textLight, marginBottom:4 },
   // Date picker

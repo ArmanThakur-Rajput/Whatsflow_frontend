@@ -1,5 +1,6 @@
 import React from 'react';
-import { Text, TextInput, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import KeyboardSafeView from '../../components/common/KeyboardSafeView';
+import { Text, TextInput, ScrollView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import Toast from 'react-native-toast-message';
@@ -55,7 +56,7 @@ export default function VisitCompleteScreen() {
 
   return (
     <SafeAreaView style={f.screen} edges={['top', 'bottom']}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardSafeView style={{ flex: 1 }}>
         <FormHeader title="Visit completed" subtitle="Add how it went (optional)" onBack={() => navigation.goBack()} />
         <ScrollView contentContainerStyle={f.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <LeadSummary visit={visit} />
@@ -78,7 +79,7 @@ export default function VisitCompleteScreen() {
           <HintBanner text="This visit will move to the Done tab." />
         </ScrollView>
         <FooterButton label="Mark as completed" color={vc.success} loading={saving} onPress={submit} />
-      </KeyboardAvoidingView>
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }

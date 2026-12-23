@@ -124,7 +124,7 @@ export default function AssignLeadScreen() {
       </View>
 
       {/* Employee List */}
-      <FlatList
+      <FlatList removeClippedSubviews windowSize={7} initialNumToRender={10} maxToRenderPerBatch={8}
         data={activeEmployees}
         keyExtractor={(item) => item._id}
         contentContainerStyle={styles.listContent}

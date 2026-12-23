@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import KeyboardSafeView from '../../components/common/KeyboardSafeView';
 import {
   View, Text, StyleSheet, FlatList, Platform,
-  TouchableOpacity, TextInput, RefreshControl,
+  TouchableOpacity, RefreshControl,
   ScrollView, Linking, ActivityIndicator,
-  Modal, KeyboardAvoidingView, Pressable, Animated,
+  Modal, Pressable, Animated,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import { useFocusEffectAfterTransition as useFocusEffect } from '../../navigation/useFocusEffectAfterTransition';
 import { useLeadStore } from '../../store/leadStore';
 import { useAdminStore } from '../../store/adminStore';
 import { useCustomFieldStore } from '../../store/customFieldStore';
@@ -18,6 +20,7 @@ import { showConfirmModal } from '../../components/common/ConfirmModal';
 import { LeadStatus } from '../../types/lead.types';
 import { keyboardAvoidingBehavior } from '../../utils/platform';
 import { colors } from '../../theme/colors';
+import { GlassBackground, GlassSearchBar, glassSurface, glassTokens, activeFill } from '../../components/glass';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import axiosInstance from '../../api/axiosInstance';
@@ -25,14 +28,18 @@ import Toast from 'react-native-toast-message';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
+import AddLeadModal from '../../components/leads/admin/AddLeadModal';
+import LeadFilterSheet from '../../components/leads/admin/LeadFilterSheet';
+import type { LeadFilters } from '../../components/leads/admin/LeadFilterSheet';
+export type { LeadFilters };
 
 
 // ─────────────────────────────────────────────
 const STATUS_COLORS: Record<string, string> = {
   'New': '#6B7280',
-  'Interested': '#EF4444',
+  'Interested': '#0EA5E9',
   'Contacted': '#F59E0B',
-  'Not Interested': '#3B82F6',
+  'Not Interested': '#6B7280',
   'Pending': '#D97706',
 };
 
@@ -44,11 +51,11 @@ type StatusFilter = {
 };
 
 const STATUS_FILTERS: StatusFilter[] = [
-  { label: 'All', value: 'All', icon: 'apps-outline', color: '#6366F1' },
-  { label: 'New', value: 'New', icon: 'list-outline', color: '#6B7280' },
-  { label: 'Interested', value: 'Interested', icon: 'flame-outline', color: '#EF4444' },
+  { label: 'All', value: 'All', icon: 'apps-outline', color: '#0EA5E9' },
+  { label: 'New', value: 'New', icon: 'list-outline', color: '#0EA5E9' },
+  { label: 'Interested', value: 'Interested', icon: 'flame-outline', color: '#0EA5E9' },
   { label: 'Contacted', value: 'Contacted', icon: 'radio-button-on-outline', color: '#F59E0B' },
-  { label: 'Not Interested', value: 'Not Interested', icon: 'snow-outline', color: '#3B82F6' },
+  { label: 'Not Interested', value: 'Not Interested', icon: 'snow-outline', color: '#64748B' },
   { label: 'Pending', value: 'Pending', icon: 'time-outline', color: '#D97706' },
 ];
 
@@ -83,15 +90,6 @@ const groupLeadsByDate = (leads: any[]) => {
   return order.map((title) => ({ title, data: groups[title] }));
 };
 
-const PHONE_REGEX = /^\d{10}$/;
-const EMPTY_FORM = {
-  name: '', primaryPhone: '', secondaryPhone: '',
-  email: '', city: '',
-};
-
-// ─────────────────────────────────────────────
-// HighlightText — highlights matched query inside a string
-// ─────────────────────────────────────────────
 function HighlightText({
   text,
   query,
@@ -108,7 +106,7 @@ function HighlightText({
     <Text style={textStyle}>
       {parts.map((part, i) =>
         part.toLowerCase() === query.toLowerCase() ? (
-          <Text key={i} style={{ backgroundColor: '#FFF176', color: '#1a1a1a', fontWeight: '700' }}>
+          <Text key={i} style={{ backgroundColor: '#FFF176', color: '#1A1A2E', fontWeight: '700' }}>
             {part}
           </Text>
         ) : (
@@ -122,17 +120,16 @@ function HighlightText({
 // ─────────────────────────────────────────────
 // AddLeadModal
 // ─────────────────────────────────────────────
-interface Employee { _id: string; name: string; }
 
 // Skeleton placeholders: shows the shape of the list while loading
 const skel = StyleSheet.create({
   card: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.md,
-    backgroundColor: colors.white, borderRadius: 14, padding: spacing.md,
-    borderWidth: 1, borderColor: colors.border,
+    backgroundColor: 'rgba(255,255,255,0.86)', borderRadius: 16, padding: spacing.md,
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.9)',
   },
-  avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.border },
-  line: { height: 14, borderRadius: 7, backgroundColor: colors.border },
+  avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(14,165,233,0.18)' },
+  line: { height: 14, borderRadius: 7, backgroundColor: 'rgba(148,163,184,0.3)' },
 });
 
 function LeadSkeleton() {
@@ -161,680 +158,37 @@ function LeadSkeleton() {
   );
 }
 
-function AddLeadModal({
-  visible, onClose, onSuccess,
-}: {
-  visible: boolean;
-  onClose: () => void;
-  onSuccess: (leadName: string) => void;
-}) {
-  const { createLead } = useLeadStore();
-  const { fields: customFields, fetchFields } = useCustomFieldStore();
-  const insets = useSafeAreaInsets();
+// Leads load PAGE_SIZE at a time (infinite scroll) instead of the whole table at once.
+const PAGE_SIZE = 40;
+const MAX_REVALIDATE = 400; // cap when silently re-fetching already-loaded pages
 
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [errors, setErrors] = useState<Partial<typeof EMPTY_FORM & { assignedTo: string }> & Record<string, string>>({});
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [customFieldValues, setCustomFieldValues] = useState<Record<string, any>>({});
+function buildLeadFilters(
+  searchVal: string,
+  filterVal: string,
+  extraFilters: LeadFilters,
+  page: number,
+  limit: number,
+): Record<string, string> {
+  const filters: Record<string, string> = { page: String(page), limit: String(limit) };
+  if (searchVal.trim()) {
+    filters.search = searchVal.trim();
+    return filters;
+  }
+  // 'All' = every lead (all statuses mixed, no 30-day archive window)
+  if (filterVal === 'All') filters.all = 'true';
+  else filters.status = filterVal;
 
-  const [employees, setEmployees] = useState<Employee[]>([]);
-  const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null);
-  const [showPicker, setShowPicker] = useState(false);
-  const [empLoading, setEmpLoading] = useState(false);
+  if (extraFilters.dateFrom) filters.dateFrom = extraFilters.dateFrom;
+  if (extraFilters.dateTo)   filters.dateTo   = extraFilters.dateTo;
 
-  useEffect(() => {
-    if (!visible) return;
-    fetchFields();
-    setEmpLoading(true);
-    axiosInstance.get('/admin/employees')
-      .then((res) => {
-        const list: Employee[] = Array.isArray(res.data)
-          ? res.data
-          : res.data.employees ?? [];
-        setEmployees(list);
-      })
-      .catch(() => { })
-      .finally(() => setEmpLoading(false));
-  }, [visible]);
-
-  const setField = (field: keyof typeof EMPTY_FORM) => (val: string) => {
-    setForm((prev) => ({ ...prev, [field]: val }));
-    setErrors((prev) => ({ ...prev, [field]: '' }));
-  };
-
-  const setCustomFieldValue = (key: string, value: any) => {
-    setCustomFieldValues((prev) => ({ ...prev, [key]: value }));
-    setErrors((prev) => ({ ...prev, [key]: '' }));
-  };
-
-  const resetAndClose = () => {
-    setForm(EMPTY_FORM);
-    setErrors({});
-    setIsSubmitting(false);
-    setSelectedEmployee(null);
-    setCustomFieldValues({});
-    onClose();
-  };
-
-  const handleSubmit = async () => {
-    const errs: any = {};
-    if (!form.name.trim()) errs.name = 'Name is required';
-    if (!form.primaryPhone.trim()) errs.primaryPhone = 'Primary phone is required';
-    else if (!PHONE_REGEX.test(form.primaryPhone)) errs.primaryPhone = 'Must be a valid 10-digit number';
-    if (form.secondaryPhone.trim()) {
-      if (!PHONE_REGEX.test(form.secondaryPhone)) errs.secondaryPhone = 'Must be a valid 10-digit number';
-      else if (form.secondaryPhone === form.primaryPhone) errs.secondaryPhone = 'Cannot match primary phone';
-    }
-    if (form.email.trim() && !/^\S+@\S+\.\S+$/.test(form.email.trim())) {
-      errs.email = 'Invalid email';
-    }
-    for (const field of customFields) {
-      if (field.required) {
-        const v = customFieldValues[field.key];
-        if (v === undefined || v === null || String(v).trim() === '') {
-          errs[field.key] = `${field.label} is required`;
-        }
-      }
-    }
-    if (Object.keys(errs).length > 0) { setErrors(errs); return; }
-
-    setIsSubmitting(true);
-    try {
-      await createLead({
-        name: form.name.trim(),
-        primaryPhone: form.primaryPhone.trim(),
-        secondaryPhone: form.secondaryPhone.trim() || undefined,
-        email: form.email.trim() || undefined,
-        city: form.city.trim() || undefined,
-        source: 'Manual',
-        assignedTo: selectedEmployee?._id,
-        customFields: Object.keys(customFieldValues).length ? customFieldValues : undefined,
-      });
-      onSuccess(form.name.trim());
-      resetAndClose();
-    } catch (err: any) {
-      const status = err?.response?.status;
-      const msg: string = err?.response?.data?.message || 'Something went wrong';
-      if (status === 409) {
-        setErrors({
-          primaryPhone: 'Lead already exists with this number.',
-          secondaryPhone: form.secondaryPhone.trim() ? 'Lead already exists with this number.' : '',
-        });
-      } else {
-        Toast.show({ type: 'error', text1: 'Error', text2: msg, visibilityTime: 3000 });
-      }
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={resetAndClose}>
-      <KeyboardAvoidingView
-        style={addStyles.kav}
-        behavior={keyboardAvoidingBehavior}
-      >
-        <TouchableOpacity style={addStyles.overlay} activeOpacity={1} onPress={resetAndClose}
-          accessibilityRole="button" accessibilityLabel="Close add lead dialog" />
-
-        <View style={addStyles.sheet}>
-          <View style={addStyles.handle} />
-
-          <View style={addStyles.sheetHeader}>
-            <Text style={addStyles.sheetTitle} accessibilityRole="header">Add New Lead</Text>
-            <TouchableOpacity onPress={resetAndClose} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-              accessibilityRole="button" accessibilityLabel="Close">
-              <Ionicons name="close" size={24} color={colors.textPrimary} />
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView
-            style={addStyles.scroll}
-            contentContainerStyle={addStyles.scrollContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <Text style={addStyles.sectionLabel}>REQUIRED</Text>
-
-            <Text style={addStyles.label}>Full Name</Text>
-            <TextInput
-              style={[addStyles.input, errors.name ? addStyles.inputError : null]}
-              accessibilityLabel="Full name"
-              placeholder="e.g. Rahul Sharma"
-              placeholderTextColor={colors.textLight}
-              value={form.name}
-              onChangeText={setField('name')}
-              autoCapitalize="words"
-              maxLength={120}
-            />
-            {errors.name ? <Text style={addStyles.errText}>{errors.name}</Text> : null}
-
-            <Text style={addStyles.label}>Primary Phone</Text>
-            <TextInput
-              style={[addStyles.input, errors.primaryPhone ? addStyles.inputError : null]}
-              accessibilityLabel="Primary phone"
-              placeholder="10-digit mobile number"
-              placeholderTextColor={colors.textLight}
-              value={form.primaryPhone}
-              onChangeText={(v) => setField('primaryPhone')(v.replace(/\D/g, ''))}
-              keyboardType="phone-pad"
-              maxLength={10}
-            />
-            {errors.primaryPhone ? <Text style={addStyles.errText}>{errors.primaryPhone}</Text> : null}
-
-            <Text style={[addStyles.sectionLabel, { marginTop: spacing.md }]}>OPTIONAL</Text>
-
-            <Text style={addStyles.label}>Secondary Phone</Text>
-            <TextInput
-              style={[addStyles.input, errors.secondaryPhone ? addStyles.inputError : null]}
-              accessibilityLabel="Secondary phone"
-              placeholder="10-digit mobile number"
-              placeholderTextColor={colors.textLight}
-              value={form.secondaryPhone}
-              onChangeText={(v) => setField('secondaryPhone')(v.replace(/\D/g, ''))}
-              keyboardType="phone-pad"
-              maxLength={10}
-            />
-            {errors.secondaryPhone ? <Text style={addStyles.errText}>{errors.secondaryPhone}</Text> : null}
-
-            <Text style={addStyles.label}>Email</Text>
-            <TextInput
-              style={[addStyles.input, errors.email ? addStyles.inputError : null]}
-              accessibilityLabel="Email"
-              placeholder="e.g. rahul@email.com"
-              placeholderTextColor={colors.textLight}
-              value={form.email}
-              onChangeText={setField('email')}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              maxLength={120}
-            />
-            {errors.email ? <Text style={addStyles.errText}>{errors.email}</Text> : null}
-
-            <Text style={addStyles.label}>City</Text>
-            <TextInput
-              style={addStyles.input}
-              accessibilityLabel="City"
-              placeholder="e.g. Pune"
-              placeholderTextColor={colors.textLight}
-              value={form.city}
-              onChangeText={setField('city')}
-              autoCapitalize="words"
-              maxLength={80}
-            />
-
-
-
-            <Text style={[addStyles.sectionLabel, { marginTop: spacing.md }]}>ASSIGN</Text>
-            <Text style={addStyles.label}>Assign to Employee</Text>
-
-            {empLoading ? (
-              <ActivityIndicator color={colors.primary} style={{ marginVertical: 8 }} />
-            ) : (
-              <>
-                <TouchableOpacity
-                  style={[addStyles.input, addStyles.pickerBtn]}
-                  onPress={() => setShowPicker((v) => !v)}
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: showPicker }}
-                  accessibilityLabel={`Assign to employee: ${selectedEmployee ? selectedEmployee.name : 'unassigned'}`}
-                >
-                  <Text style={selectedEmployee ? addStyles.pickerValue : addStyles.pickerPlaceholder}>
-                    {selectedEmployee ? selectedEmployee.name : 'Leave unassigned'}
-                  </Text>
-                  <Ionicons name="chevron-down" size={16} color={colors.textSecondary} />
-                </TouchableOpacity>
-
-                {showPicker && (
-                  <View style={addStyles.pickerList}>
-                    <TouchableOpacity
-                      style={addStyles.pickerItem}
-                      onPress={() => { setSelectedEmployee(null); setShowPicker(false); }}
-                    >
-                      <Text style={addStyles.pickerItemText}>— Leave unassigned</Text>
-                    </TouchableOpacity>
-                    {employees.map((emp) => (
-                      <TouchableOpacity
-                        key={emp._id}
-                        style={[
-                          addStyles.pickerItem,
-                          selectedEmployee?._id === emp._id && addStyles.pickerItemActive,
-                        ]}
-                        onPress={() => { setSelectedEmployee(emp); setShowPicker(false); }}
-                      >
-                        <Text style={[
-                          addStyles.pickerItemText,
-                          selectedEmployee?._id === emp._id && addStyles.pickerItemTextActive,
-                        ]}>
-                          {emp.name}
-                        </Text>
-                        {selectedEmployee?._id === emp._id && (
-                          <Ionicons name="checkmark" size={16} color={colors.primary} />
-                        )}
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                )}
-              </>
-            )}
-
-            {customFields.length > 0 && (
-              <>
-                <Text style={[addStyles.sectionLabel, { marginTop: spacing.md }]}>ADDITIONAL INFORMATION</Text>
-                <DynamicCustomFields
-                  fields={customFields}
-                  values={customFieldValues}
-                  onChange={setCustomFieldValue}
-                  errors={errors}
-                />
-              </>
-            )}
-          </ScrollView>
-
-          <View style={[addStyles.footer, { paddingBottom: spacing.base + insets.bottom }]}>
-            <TouchableOpacity style={addStyles.cancelBtn} onPress={resetAndClose} accessibilityRole="button">
-              <Text style={addStyles.cancelText}>Cancel</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[addStyles.saveBtn, isSubmitting && addStyles.btnDisabled]}
-              onPress={handleSubmit}
-              disabled={isSubmitting}
-              accessibilityRole="button"
-              accessibilityLabel="Save lead"
-              accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
-            >
-              {isSubmitting
-                ? <ActivityIndicator color={colors.white} size="small" />
-                : <Text style={addStyles.saveText}>Save Lead</Text>
-              }
-            </TouchableOpacity>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
-  );
-}
-
-
-// ─────────────────────────────────────────────
-// LeadFilterSheet
-// ─────────────────────────────────────────────
-export interface LeadFilters {
-  dateFrom?: string;   // YYYY-MM-DD
-  dateTo?: string;     // YYYY-MM-DD
-  customFields?: Record<string, string>; // key -> selected value
-}
-
-interface LeadFilterSheetProps {
-  visible: boolean;
-  onClose: () => void;
-  onApply: (filters: LeadFilters) => void;
-  initialFilters: LeadFilters;
-  customFieldDefs: import('../../store/customFieldStore').CustomFieldDefinition[];
-  leads: any[];
-}
-
-const fmt = (d: Date) => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
-const parseDate = (s?: string) => (s ? new Date(s) : undefined);
-
-function LeadFilterSheet({ visible, onClose, onApply, initialFilters, customFieldDefs, leads }: LeadFilterSheetProps) {
-  const insets = useSafeAreaInsets();
-
-  const [dateFrom, setDateFrom] = React.useState<Date | undefined>(parseDate(initialFilters.dateFrom));
-  const [dateTo, setDateTo] = React.useState<Date | undefined>(parseDate(initialFilters.dateTo));
-  const [cfValues, setCfValues] = React.useState<Record<string, string>>(initialFilters.customFields ?? {});
-  const [openDropdown, setOpenDropdown] = React.useState<string | null>(null);
-
-  // Android date picker state
-  const [showFromPicker, setShowFromPicker] = React.useState(false);
-  const [showToPicker, setShowToPicker] = React.useState(false);
-
-  // Sync when sheet reopens with new initialFilters
-  React.useEffect(() => {
-    if (visible) {
-      setDateFrom(parseDate(initialFilters.dateFrom));
-      setDateTo(parseDate(initialFilters.dateTo));
-      setCfValues(initialFilters.customFields ?? {});
-      setOpenDropdown(null);
-    }
-  }, [visible]);
-
-  // Show all active custom fields
-  const allCustomFields = React.useMemo(
-    () => customFieldDefs.filter((f) => f.isActive !== false),
-    [customFieldDefs]
-  );
-
-  // For text/number fields — derive unique values from existing leads data
-  const customFieldOptions = React.useMemo(() => {
-    const map: Record<string, string[]> = {};
-    allCustomFields.forEach((f) => {
-      if (f.type === 'text' || f.type === 'number') {
-        const seen = new Set<string>();
-        leads.forEach((l) => {
-          const val = l.customFields?.[f.key];
-          if (val !== undefined && val !== null && String(val).trim()) {
-            seen.add(String(val).trim());
-          }
-        });
-        map[f.key] = Array.from(seen).sort((a, b) =>
-          a.localeCompare(b, undefined, { sensitivity: 'base' })
-        );
-      }
+  if (extraFilters.customFields) {
+    Object.entries(extraFilters.customFields).forEach(([k, v]) => {
+      if (v) filters[`customField_${k}`] = v as string;
     });
-    return map;
-  }, [allCustomFields, leads]);
-
-  // Count active filters for badge
-  const activeCount =
-    (dateFrom ? 1 : 0) + (dateTo ? 1 : 0) +
-    Object.values(cfValues).filter(Boolean).length;
-
-  const handleApply = () => {
-    onApply({
-      dateFrom: dateFrom ? fmt(dateFrom) : undefined,
-      dateTo: dateTo ? fmt(dateTo) : undefined,
-      customFields: Object.keys(cfValues).length ? cfValues : undefined,
-    });
-    onClose();
-  };
-
-  const handleReset = () => {
-    setDateFrom(undefined);
-    setDateTo(undefined);
-    setCfValues({});
-    setOpenDropdown(null);
-  };
-
-  const DateRow = ({ label, value, onPress }: { label: string; value?: Date; onPress: () => void }) => (
-    <TouchableOpacity style={fStyles.dateRow} onPress={onPress} activeOpacity={0.7}>
-      <Ionicons name="calendar-outline" size={18} color={value ? colors.primary : colors.textSecondary} />
-      <Text style={[fStyles.dateText, value && fStyles.dateTextActive]}>
-        {value ? fmt(value) : label}
-      </Text>
-      {value && (
-        <TouchableOpacity onPress={(e) => { e.stopPropagation(); }} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-          <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
-        </TouchableOpacity>
-      )}
-    </TouchableOpacity>
-  );
-
-  const DropdownField = ({ fieldKey, label, options, value, onChange }: {
-    fieldKey: string; label: string; options: string[]; value: string; onChange: (v: string) => void;
-  }) => {
-    const isOpen = openDropdown === fieldKey;
-    return (
-      <View style={fStyles.dropdownWrapper}>
-        <TouchableOpacity
-          style={[fStyles.dropdownTrigger, value && fStyles.dropdownTriggerActive]}
-          onPress={() => setOpenDropdown(isOpen ? null : fieldKey)}
-          activeOpacity={0.8}
-        >
-          <Text style={[fStyles.dropdownLabel, value && fStyles.dropdownLabelActive]} numberOfLines={1}>
-            {value || label}
-          </Text>
-          <Ionicons name={isOpen ? 'chevron-up' : 'chevron-down'} size={16}
-            color={value ? colors.primary : colors.textSecondary} />
-        </TouchableOpacity>
-        {isOpen && (
-          <View style={fStyles.dropdownList}>
-            <TouchableOpacity style={fStyles.dropdownItem} onPress={() => { onChange(''); setOpenDropdown(null); }}>
-              <Text style={fStyles.dropdownItemTextMuted}>— Clear</Text>
-            </TouchableOpacity>
-            {options.map((opt) => (
-              <TouchableOpacity key={opt} style={[fStyles.dropdownItem, value === opt && fStyles.dropdownItemActive]}
-                onPress={() => { onChange(opt); setOpenDropdown(null); }}>
-                <Text style={[fStyles.dropdownItemText, value === opt && fStyles.dropdownItemTextActive]}>{opt}</Text>
-                {value === opt && <Ionicons name="checkmark" size={16} color={colors.primary} />}
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
-      </View>
-    );
-  };
-
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={fStyles.overlay} onPress={onClose} />
-      <KeyboardAvoidingView style={fStyles.sheetWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={[fStyles.sheet, { paddingBottom: insets.bottom + 8 }]}>
-          {/* Handle */}
-          <View style={fStyles.handle} />
-
-          {/* Title row */}
-          <View style={fStyles.titleRow}>
-            <Text style={fStyles.title}>Advanced Filters</Text>
-            {activeCount > 0 && (
-              <View style={fStyles.badge}><Text style={fStyles.badgeText}>{activeCount}</Text></View>
-            )}
-            <TouchableOpacity onPress={onClose} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Ionicons name="close" size={22} color={colors.textPrimary} />
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView style={fStyles.scroll} contentContainerStyle={fStyles.scrollContent}
-            showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-
-            {/* Date Range */}
-            <Text style={fStyles.sectionLabel}>DATE RANGE</Text>
-            <View style={fStyles.dateGroup}>
-              <View style={{ flex: 1 }}>
-                <Text style={fStyles.inputLabel}>From</Text>
-                <>
-                  <DateRow label="Select date" value={dateFrom} onPress={() => setShowFromPicker(true)} />
-                  {showFromPicker && (
-                    <DateTimePicker value={dateFrom ?? new Date()} mode="date"
-                      display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                      maximumDate={dateTo ?? new Date()}
-                      onChange={(_, d) => { setShowFromPicker(false); if (d) setDateFrom(d); }} />
-                  )}
-                </>
-              </View>
-              <View style={fStyles.dateSep}><Text style={fStyles.dateSepText}>→</Text></View>
-              <View style={{ flex: 1 }}>
-                <Text style={fStyles.inputLabel}>To</Text>
-                <>
-                  <DateRow label="Select date" value={dateTo} onPress={() => setShowToPicker(true)} />
-                  {showToPicker && (
-                    <DateTimePicker value={dateTo ?? new Date()} mode="date"
-                      display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                      minimumDate={dateFrom} maximumDate={new Date()}
-                      onChange={(_, d) => { setShowToPicker(false); if (d) setDateTo(d); }} />
-                  )}
-                </>
-              </View>
-            </View>
-
-            {/* Custom fields — all types */}
-            {allCustomFields.length > 0 && (
-              <>
-                <Text style={fStyles.sectionLabel}>CUSTOM FIELDS</Text>
-                {allCustomFields.map((f) => (
-                  <View key={f._id} style={{ marginBottom: spacing.sm }}>
-                    <Text style={fStyles.inputLabel}>{f.label}</Text>
-
-                    {f.type === 'select' && Array.isArray(f.options) && f.options.length > 0 ? (
-                      <DropdownField
-                        fieldKey={f.key} label={`All — ${f.label}`}
-                        options={f.options} value={cfValues[f.key] ?? ''}
-                        onChange={(v) => setCfValues((prev) => ({ ...prev, [f.key]: v }))}
-                      />
-                    ) : f.type === 'date' ? (
-                      <>
-                        <TouchableOpacity
-                          style={fStyles.dateRow}
-                          onPress={() => setOpenDropdown(openDropdown === f.key ? null : f.key)}
-                          activeOpacity={0.7}
-                        >
-                          <Ionicons name="calendar-outline" size={18}
-                            color={cfValues[f.key] ? colors.primary : colors.textSecondary} />
-                          <Text style={[fStyles.dateText, cfValues[f.key] && fStyles.dateTextActive]}>
-                            {cfValues[f.key] || `Select ${f.label}`}
-                          </Text>
-                          {cfValues[f.key] && (
-                            <TouchableOpacity onPress={() => setCfValues((prev) => ({ ...prev, [f.key]: '' }))}
-                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                              <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
-                            </TouchableOpacity>
-                          )}
-                        </TouchableOpacity>
-                        {openDropdown === f.key && (
-                          <DateTimePicker
-                            value={cfValues[f.key] ? new Date(cfValues[f.key]) : new Date()}
-                            mode="date" display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                            onChange={(_, d) => {
-                              setOpenDropdown(null);
-                              if (d) setCfValues((prev) => ({ ...prev, [f.key]: fmt(d) }));
-                            }}
-                          />
-                        )}
-                      </>
-                    ) : (
-                      // text / number — dropdown from existing lead data
-                      // if no data yet, fallback to text input
-                      (customFieldOptions[f.key] ?? []).length > 0 ? (
-                        <DropdownField
-                          fieldKey={f.key} label={`All — ${f.label}`}
-                          options={customFieldOptions[f.key]}
-                          value={cfValues[f.key] ?? ''}
-                          onChange={(v) => setCfValues((prev) => ({ ...prev, [f.key]: v }))}
-                        />
-                      ) : (
-                        <TextInput
-                          style={fStyles.textInput}
-                          placeholder={`No data yet for ${f.label}`}
-                          placeholderTextColor={colors.textLight}
-                          keyboardType={f.type === 'number' ? 'numeric' : 'default'}
-                          value={cfValues[f.key] ?? ''}
-                          onChangeText={(v) => setCfValues((prev) => ({ ...prev, [f.key]: v }))}
-                        />
-                      )
-                    )}
-                  </View>
-                ))}
-              </>
-            )}
-          </ScrollView>
-
-          {/* Footer */}
-          <View style={fStyles.footer}>
-            <TouchableOpacity style={fStyles.resetBtn} onPress={handleReset}>
-              <Text style={fStyles.resetText}>Reset</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={fStyles.applyBtn} onPress={handleApply}>
-              <Text style={fStyles.applyText}>Apply Filters</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
-  );
+  }
+  return filters;
 }
 
-const fStyles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.45)' },
-  sheetWrap: { flex: 1, justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: colors.white,
-    borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    maxHeight: '92%',
-    flex: 1,
-  },
-  handle: {
-    width: 36, height: 4, borderRadius: 2, backgroundColor: colors.border,
-    alignSelf: 'center', marginTop: spacing.sm, marginBottom: 4,
-  },
-  titleRow: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
-    paddingHorizontal: spacing.base, paddingVertical: spacing.md,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  title: { flex: 1, fontSize: typography.lg, fontWeight: typography.bold, color: colors.textPrimary },
-  badge: {
-    backgroundColor: colors.primary, borderRadius: 10,
-    paddingHorizontal: 7, paddingVertical: 2,
-  },
-  badgeText: { fontSize: 11, fontWeight: '700', color: colors.white },
-  scroll: { flex: 1 },
-  scrollContent: { padding: spacing.base, gap: spacing.sm },
-  sectionLabel: {
-    fontSize: 11, fontWeight: '700', color: colors.textLight,
-    letterSpacing: 0.8, marginTop: spacing.md, marginBottom: spacing.xs,
-  },
-  inputLabel: {
-    fontSize: typography.sm, fontWeight: typography.semiBold,
-    color: colors.textSecondary, marginBottom: 4,
-  },
-  dateGroup: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
-  dateSep: { paddingBottom: 10 },
-  dateSepText: { fontSize: typography.lg, color: colors.textSecondary },
-  dateRow: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
-    borderWidth: 1, borderColor: colors.border, borderRadius: 10,
-    padding: spacing.sm, backgroundColor: colors.background,
-    minHeight: 44,
-  },
-  dateText: { flex: 1, fontSize: typography.sm, color: colors.textLight },
-  dateTextActive: { color: colors.primary, fontWeight: '600' },
-  textInput: {
-    borderWidth: 1, borderColor: colors.border, borderRadius: 10,
-    paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2,
-    backgroundColor: colors.background, minHeight: 44,
-    fontSize: typography.sm, color: colors.textPrimary,
-  },
-  dropdownWrapper: { zIndex: 10 },
-  dropdownTrigger: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
-    borderWidth: 1, borderColor: colors.border, borderRadius: 10,
-    paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2,
-    backgroundColor: colors.background, minHeight: 44,
-  },
-  dropdownTriggerActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight + '30' },
-  dropdownLabel: { flex: 1, fontSize: typography.sm, color: colors.textLight },
-  dropdownLabelActive: { color: colors.primary, fontWeight: '600' },
-  dropdownList: {
-    marginTop: 4,
-    backgroundColor: colors.white, borderRadius: 10,
-    borderWidth: 1, borderColor: colors.border,
-    elevation: 6, shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.12, shadowRadius: 6,
-    overflow: 'hidden',
-  },
-  dropdownItem: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: spacing.md, minHeight: 48,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  dropdownItemActive: { backgroundColor: colors.primaryLight },
-  dropdownItemText: { fontSize: typography.sm, color: colors.textPrimary },
-  dropdownItemTextActive: { color: colors.primary, fontWeight: '700' },
-  dropdownItemTextMuted: { fontSize: typography.sm, color: colors.textSecondary, fontStyle: 'italic' },
-  footer: {
-    flexDirection: 'row', gap: spacing.md,
-    padding: spacing.base, borderTopWidth: 1, borderTopColor: colors.border,
-  },
-  resetBtn: {
-    flex: 1, paddingVertical: spacing.md, borderRadius: 12,
-    borderWidth: 1, borderColor: colors.border, alignItems: 'center',
-  },
-  resetText: { fontSize: typography.base, color: colors.textSecondary, fontWeight: typography.semiBold },
-  applyBtn: {
-    flex: 2, paddingVertical: spacing.md, borderRadius: 12,
-    backgroundColor: colors.primary, alignItems: 'center',
-  },
-  applyText: { fontSize: typography.base, color: colors.white, fontWeight: typography.bold },
-});
-
-// ─────────────────────────────────────────────
-// Main Screen
-// ─────────────────────────────────────────────
 export default function AdminLeadsScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
@@ -865,7 +219,13 @@ export default function AdminLeadsScreen() {
   // ── State ──────────────────────────────────────────────────────────────────
   const [leads, setLeads] = useState<any[]>([]);
   const [allLeadsRef, setAllLeadsRef] = useState<any[]>([]); // unfiltered — for dropdown options
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [totalCount, setTotalCount] = useState(0);          // server-side total for the current tab/search
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const pageRef = React.useRef(1);                          // last page loaded (PAGE_SIZE per page)
+  const totalRef = React.useRef(0);
+  const leadsRef = React.useRef<any[]>([]);
+  const loadingMoreRef = React.useRef(false);
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState('New');
   const [refreshing, setRefreshing] = useState(false);
@@ -875,9 +235,10 @@ export default function AdminLeadsScreen() {
   const [todayCount, setTodayCount] = useState<number | null>(null);
   const [isFetching, setIsFetching] = useState(false);   // any in-flight request (incl. background refresh)
   const [searchFocused, setSearchFocused] = useState(false);
+  const listRef = React.useRef<FlatList<any>>(null);
 
   // Per-tab cache so switching status chips shows data instantly (stale-while-revalidate)
-  const cacheRef = React.useRef<Record<string, any[]>>({});
+  const cacheRef = React.useRef<Record<string, { leads: any[]; total: number }>>({});
   // Guards against slow older responses overwriting newer ones
   const requestIdRef = React.useRef(0);
   // "All leads" (limit 99999) is only needed for filter-sheet dropdowns -> load lazily
@@ -898,20 +259,20 @@ export default function AdminLeadsScreen() {
   const flatData = useMemo(() => {
     if (!leads.length) return [];
 
-    let grouped: { title: string; data: any[] }[];
+    let grouped: { title: string; data: any[]; total?: number }[];
     if (activeFilter === 'New') {
-      grouped = [{ title: 'New Leads', data: leads }];
+      grouped = [{ title: 'New Leads', data: leads, total: totalCount }];
     } else {
       grouped = groupLeadsByDate(leads);
     }
 
     const flat: any[] = [];
-    grouped.forEach(({ title, data }) => {
-      flat.push({ type: 'header', title, count: data.length, _id: 'header_' + title });
-      data.forEach((lead) => flat.push({ type: 'lead', ...lead }));
+    grouped.forEach(({ title, data, total }) => {
+      flat.push({ __header: true, title, count: Math.max(data.length, total ?? 0), _id: 'header_' + title });
+      data.forEach((lead) => flat.push(lead));
     });
     return flat;
-  }, [leads, activeFilter]);
+  }, [leads, activeFilter, totalCount]);
 
   // ── Helpers ────────────────────────────────────────────────────────────────
   const getTodayFilter = React.useCallback(() => {
@@ -967,46 +328,48 @@ export default function AdminLeadsScreen() {
     const reqId = ++requestIdRef.current;
     setIsFetching(true);
 
+    loadingMoreRef.current = false;
+    setIsLoadingMore(false);
+
+    // When re-validating a cached tab keep as many pages as were already loaded,
+    // so the list doesn't snap back to 40 items under the user's thumb.
+    const pagesLoaded = cached
+      ? Math.max(1, Math.min(Math.ceil(cached.leads.length / PAGE_SIZE), MAX_REVALIDATE / PAGE_SIZE))
+      : 1;
+
     if (cached) {
       // Instant paint from cache, refresh silently in background
-      setLeads(cached);
+      setLeads(cached.leads);
+      setTotalCount(cached.total);
+      totalRef.current = cached.total;
+      pageRef.current = pagesLoaded;
       setIsLoading(false);
     } else {
       // No cache: clear old tab's data right away so UI reacts immediately
       setLeads([]);
+      setTotalCount(0);
+      totalRef.current = 0;
+      pageRef.current = 1;
       setIsLoading(true);
     }
 
     try {
-      const filters: Record<string, string> = { limit: '99999' };
-
-      if (isSearch) {
-        filters.search = searchVal.trim();
-      } else {
-        // 'All' = every lead (all statuses mixed, no 30-day archive window)
-        if (filterVal === 'All') filters.all = 'true';
-        else filters.status = filterVal;
-
-        if (extraFilters.dateFrom) filters.dateFrom = extraFilters.dateFrom;
-        if (extraFilters.dateTo)   filters.dateTo   = extraFilters.dateTo;
-
-        if (extraFilters.customFields) {
-          Object.entries(extraFilters.customFields).forEach(([k, v]) => {
-            if (v) filters[`customField_${k}`] = v;
-          });
-        }
-      }
+      const filters = buildLeadFilters(searchVal, filterVal, extraFilters, 1, pagesLoaded * PAGE_SIZE);
 
       const mainRes = await fetchAllLeads(filters);
       if (reqId !== requestIdRef.current) return; // a newer request superseded this one
 
       const list = mainRes.leads ?? [];
-      if (!isSearch) cacheRef.current[cacheKey] = list;
+      const total = mainRes.total ?? list.length;
+      if (!isSearch) cacheRef.current[cacheKey] = { leads: list, total };
+      pageRef.current = pagesLoaded;
+      totalRef.current = total;
+      setTotalCount(total);
       setLeads(list);
     } catch (err: any) {
       if (reqId !== requestIdRef.current) return;
       console.error('AdminLeadsScreen loadLeads error:', err?.response?.data ?? err.message);
-      if (!cached) setLeads([]);
+      if (!cached) { setLeads([]); setTotalCount(0); totalRef.current = 0; }
     } finally {
       if (reqId === requestIdRef.current) { setIsLoading(false); setIsFetching(false); }
     }
@@ -1023,9 +386,56 @@ export default function AdminLeadsScreen() {
   React.useEffect(() => { filterRef.current = activeFilter; }, [activeFilter]);
   React.useEffect(() => { extraFiltersRef.current = activeLeadFilters; }, [activeLeadFilters]);
 
+  React.useEffect(() => { leadsRef.current = leads; }, [leads]);
+
+  // Infinite scroll: fetch the next PAGE_SIZE leads for whatever tab / search / filters are active.
+  const loadMore = React.useCallback(async () => {
+    if (loadingMoreRef.current) return;
+    if (leadsRef.current.length === 0 || leadsRef.current.length >= totalRef.current) return;
+
+    const reqId = requestIdRef.current;          // snapshot: a newer loadLeads() invalidates us
+    const searchVal = searchRef.current;
+    const filterVal = filterRef.current;
+    const extra = extraFiltersRef.current;
+    const nextPage = pageRef.current + 1;
+
+    loadingMoreRef.current = true;
+    setIsLoadingMore(true);
+    try {
+      const res = await fetchAllLeads(buildLeadFilters(searchVal, filterVal, extra, nextPage, PAGE_SIZE));
+      if (reqId !== requestIdRef.current) return;
+
+      const incoming = res.leads ?? [];
+      const seen = new Set(leadsRef.current.map((l) => l._id));
+      const merged = [...leadsRef.current, ...incoming.filter((l) => !seen.has(l._id))];
+      // Nothing new came back -> stop asking (total was stale, e.g. after a delete).
+      const total = incoming.length === 0 ? merged.length : (res.total ?? merged.length);
+
+      pageRef.current = nextPage;
+      totalRef.current = total;
+      leadsRef.current = merged;
+      setTotalCount(total);
+      setLeads(merged);
+      if (!searchVal.trim()) {
+        cacheRef.current[JSON.stringify([filterVal, extra])] = { leads: merged, total };
+      }
+    } catch {
+      // keep what we have; the next scroll to the end retries
+    } finally {
+      if (reqId === requestIdRef.current) {
+        loadingMoreRef.current = false;
+        setIsLoadingMore(false);
+      }
+    }
+  }, [fetchAllLeads]);
+
   useFocusEffect(
     React.useCallback(() => {
       // Dashboard card navigation: AdminLeads { filterStatus: 'New' | 'All' | 'Pending' }
+      if (route.params?.openAdd) {
+        setShowAddModal(true);
+        navigation.setParams({ openAdd: undefined });
+      }
       const incoming = route.params?.filterStatus;
       if (incoming && STATUS_FILTERS.some((f) => f.value === incoming)) {
         filterRef.current = incoming;
@@ -1046,6 +456,8 @@ export default function AdminLeadsScreen() {
   const filterFiredOnce = React.useRef(false);
   useEffect(() => {
     if (!filterFiredOnce.current) { filterFiredOnce.current = true; return; }
+    // Jump to top first so the skeleton / new list never inherits the old scroll offset
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
     loadLeads(search, activeFilter, activeLeadFilters);
   }, [activeFilter, activeLeadFilters]);
 
@@ -1095,8 +507,11 @@ export default function AdminLeadsScreen() {
           try {
             await softDeleteLead(item._id);
             setLeads((prev) => prev.filter((l) => l._id !== item._id));
+            totalRef.current = Math.max(0, totalRef.current - 1);
+            setTotalCount((t) => Math.max(0, t - 1));
             Object.keys(cacheRef.current).forEach((k) => {
-              cacheRef.current[k] = cacheRef.current[k].filter((l) => l._id !== item._id);
+              const c = cacheRef.current[k];
+              cacheRef.current[k] = { leads: c.leads.filter((l) => l._id !== item._id), total: Math.max(0, c.total - 1) };
             });
             loadTodayCount();
             Toast.show({ type: 'success', text1: 'Lead Deleted' });
@@ -1128,6 +543,26 @@ export default function AdminLeadsScreen() {
       />
     );
   }, [enabledCardFields, search, navigation, softDeleteLead, loadTodayCount]);
+
+  const keyExtractor = useCallback((item: any) => item._id, []);
+
+  const renderListItem = useCallback(({ item }: { item: any }) => {
+    if (item.__header) {
+      const g = glassTokens();
+      return (
+        <View style={styles.sectionHeader}>
+          <View style={styles.sectionTitleWrap}>
+            <View style={[styles.sectionDot, { backgroundColor: item.title === 'Yesterday' ? '#F59E0B' : colors.primary }]} />
+            <Text style={[styles.sectionTitle, { color: g.ink }]}>{item.title}</Text>
+          </View>
+          <View style={[glassSurface(999), styles.sectionCountPill]}>
+            <Text style={[styles.sectionCount, { color: g.body }]}>{item.count}</Text>
+          </View>
+        </View>
+      );
+    }
+    return renderLead({ item });
+  }, [renderLead, colors.id]);
 
   // ── Export CSV handler (ArchiveScreen pattern) ────────────────────────────
   const handleExportCSV = React.useCallback(async () => {
@@ -1187,86 +622,74 @@ export default function AdminLeadsScreen() {
     Object.values(activeLeadFilters.customFields ?? {}).filter(Boolean).length;
 
   const subtitleText = isSearching
-    ? `${leads.length} result${leads.length === 1 ? '' : 's'} for "${search.trim()}"`
+    ? `${totalCount} result${totalCount === 1 ? '' : 's'} for "${search.trim()}"`
     : isLoading && !leads.length
-      ? 'Loading…'
-      : `${leads.length} ${activeFilter === 'All' ? '' : activeFilter + ' '}lead${leads.length === 1 ? '' : 's'}`;
+      ? ' '
+      : `${totalCount} ${activeFilter === 'All' ? '' : activeFilter + ' '}lead${totalCount === 1 ? '' : 's'}`;
 
   const clearSearchAndFilters = () => {
     setSearch('');
     setActiveLeadFilters({});
   };
 
+  const g = glassTokens();
+
   return (
-    <View style={styles.wrapper}>
+    <GlassBackground>
       <SafeAreaView style={styles.safeArea} edges={['top']}>
 
         {/* Header */}
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.title} accessibilityRole="header">Leads</Text>
+            <Text style={[styles.title, { color: g.ink }]} accessibilityRole="header">Leads</Text>
             <View style={styles.subRow}>
-              <Text style={styles.subText} numberOfLines={1}>{subtitleText}</Text>
+              <Text style={[styles.subText, { color: g.body }]} numberOfLines={1}>{subtitleText}</Text>
               {!isSearching && todayCount !== null && (
-                <>
-                  <View style={styles.subDot} />
-                  <Text style={styles.subText}>{todayCount} today</Text>
-                </>
+                <Text style={[styles.subText, { color: g.body }]}>  •  {todayCount} today</Text>
               )}
-              {isFetching && leads.length > 0 && (
+              {/* Fixed-size slot: spinner toggles opacity only, so nothing below shifts */}
+              <View style={styles.fetchSlot} pointerEvents="none">
                 <ActivityIndicator size="small" color={colors.primary}
-                  style={{ marginLeft: 6, transform: [{ scale: 0.75 }] }} />
-              )}
+                  animating={isFetching && leads.length > 0}
+                  style={{ opacity: isFetching && leads.length > 0 ? 1 : 0, transform: [{ scale: 0.75 }] }} />
+              </View>
             </View>
           </View>
           <View style={styles.headerRight}>
-            <TouchableOpacity style={styles.exportBtn} onPress={() => setShowExportModal(true)}
+            <TouchableOpacity style={styles.iconBtn} onPress={() => setShowExportModal(true)}
               accessibilityRole="button" accessibilityLabel="Export leads" activeOpacity={0.7}>
-              <Ionicons name="download-outline" size={19} color="#059669" />
+              <Ionicons name="cloud-download-outline" size={22} color={g.emerald} />
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.filterIconBtn, activeFilterCount > 0 && styles.filterIconBtnActive]}
+              style={styles.iconBtn}
               onPress={openFilterSheet}
               accessibilityRole="button"
               accessibilityLabel={activeFilterCount > 0 ? `Filters, ${activeFilterCount} applied` : 'Filters'} activeOpacity={0.7}
             >
-              <Ionicons name="options-outline" size={19} color={colors.primary} />
+              <Ionicons name="options-outline" size={22} color={g.primaryDark} />
               {activeFilterCount > 0 && (
                 <View style={styles.filterBadge}>
                   <Text style={styles.filterBadgeText}>{activeFilterCount}</Text>
                 </View>
               )}
             </TouchableOpacity>
-            <TouchableOpacity style={styles.addBtn} onPress={() => setShowAddModal(true)}
-              accessibilityRole="button" accessibilityLabel="Add lead" activeOpacity={0.8}>
-              <Ionicons name="person-add" size={18} color={colors.white} />
+            <TouchableOpacity style={styles.iconBtn} onPress={() => setShowAddModal(true)}
+              accessibilityRole="button" accessibilityLabel="Add lead" activeOpacity={0.7}>
+              <Ionicons name="person-add-outline" size={22} color={colors.primary} />
             </TouchableOpacity>
           </View>
         </View>
 
         {/* Search */}
-        <View style={[styles.searchContainer, searchFocused && styles.searchContainerFocused]}>
-          <Ionicons name="search" size={18} color={searchFocused ? colors.primary : colors.textSecondary} />
-          <TextInput
-            style={styles.searchInput}
-            accessibilityLabel="Search leads by name or phone"
-            placeholder="Search by name or phone…"
-            placeholderTextColor={colors.textLight}
+        <View style={styles.searchWrap}>
+          <GlassSearchBar
             value={search}
             onChangeText={setSearch}
+            placeholder="Search by name or phone..."
+            accessibilityLabel="Search leads by name or phone"
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setSearchFocused(false)}
-            returnKeyType="search"
-            autoCorrect={false}
-            selectionColor={colors.primary}
-            cursorColor={colors.primary}
           />
-          {search.length > 0 && (
-            <TouchableOpacity onPress={() => setSearch('')} hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-              accessibilityRole="button" accessibilityLabel="Clear search">
-              <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
-            </TouchableOpacity>
-          )}
         </View>
 
         {/* Status chips */}
@@ -1287,7 +710,7 @@ export default function AdminLeadsScreen() {
                 accessibilityLabel={`${f.label} leads`}
                 style={[
                   styles.filterChip,
-                  isActive && { backgroundColor: `${f.color}18`, borderColor: f.color },
+                  isActive ? [styles.filterChipActive, { backgroundColor: activeFill(), borderColor: activeFill() }] : glassSurface(999),
                 ]}
                 onPress={() => {
                   if (isSearching) setSearch('');
@@ -1295,18 +718,13 @@ export default function AdminLeadsScreen() {
                 }}
                 activeOpacity={0.7}
               >
-                <Ionicons name={f.icon as any} size={15} color={f.color} />
-                <Text
-                  style={[
-                    styles.filterText,
-                    { color: isActive ? colors.textPrimary : colors.textSecondary, fontWeight: isActive ? '700' : '500' },
-                  ]}
-                >
+                <Ionicons name={f.icon as any} size={15} color={isActive ? '#fff' : f.color} />
+                <Text style={[styles.filterText, { color: isActive ? '#fff' : g.body, fontWeight: isActive ? '700' : '600' }]}>
                   {f.label}
                 </Text>
-                {isActive && !isLoading && (
-                  <View style={styles.chipCount}>
-                    <Text style={styles.chipCountText}>{leads.length > 999 ? '999+' : leads.length}</Text>
+                {isActive && (
+                  <View style={[styles.chipCount, { opacity: isLoading ? 0 : 1 }]}>
+                    <Text style={styles.chipCountText}>{isLoading ? '00' : totalCount > 999 ? '999+' : totalCount}</Text>
                   </View>
                 )}
               </TouchableOpacity>
@@ -1334,29 +752,25 @@ export default function AdminLeadsScreen() {
              trigger Android native crash ("addViewAt: failed to insert view into parent")
              when data changes rapidly. Plain FlatList with no sticky props is crash-free. */}
         <FlatList
+          ref={listRef}
           data={flatData}
-          keyExtractor={(item) => item._id}
-          renderItem={({ item }) => {
-            if (item.type === 'header') {
-              return (
-                <View style={styles.sectionHeader}>
-                  <View style={styles.sectionTitleWrap}>
-                    <View style={[styles.sectionDot, { backgroundColor: activeFilterMeta.color }]} />
-                    <Text style={styles.sectionTitle}>{item.title}</Text>
-                  </View>
-                  <View style={styles.sectionCountPill}>
-                    <Text style={styles.sectionCount}>{item.count}</Text>
-                  </View>
-                </View>
-              );
-            }
-            return renderLead({ item });
-          }}
+          keyExtractor={keyExtractor}
+          renderItem={renderListItem}
           extraData={enabledCardFields}
-          removeClippedSubviews={true}
-          maxToRenderPerBatch={10}
-          windowSize={5}
-          initialNumToRender={10}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.6}
+          ListFooterComponent={
+            isLoadingMore ? (
+              <View style={{ paddingVertical: 18, alignItems: 'center' }}>
+                <ActivityIndicator size="small" color={colors.primary} />
+              </View>
+            ) : null
+          }
+          removeClippedSubviews={false}
+          maxToRenderPerBatch={12}
+          updateCellsBatchingPeriod={30}
+          windowSize={11}
+          initialNumToRender={12}
           contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 24 }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -1525,7 +939,7 @@ export default function AdminLeadsScreen() {
         </Modal>
 
       </SafeAreaView>
-    </View>
+    </GlassBackground>
   );
 }
 
@@ -1540,20 +954,26 @@ const styles = StyleSheet.create({
     alignItems: 'center', paddingHorizontal: spacing.base,
     paddingTop: spacing.sm, paddingBottom: spacing.sm,
   },
-  subRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },
-  subText: { fontSize: typography.xs, color: colors.textSecondary, fontWeight: typography.medium, flexShrink: 1 },
+  subRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2, height: 20 },
+  fetchSlot: { width: 22, height: 20, marginLeft: 4, alignItems: 'center', justifyContent: 'center' },
+  subText: { fontSize: 12, fontWeight: '500', flexShrink: 1 },
   subDot: { width: 3, height: 3, borderRadius: 2, backgroundColor: colors.textLight, marginHorizontal: 7 },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  title: { fontSize: typography.xxl, fontWeight: typography.bold, color: colors.textPrimary },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  title: { fontSize: 24, fontWeight: '800', letterSpacing: -0.3, lineHeight: 30 },
+  iconBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  searchWrap: { marginHorizontal: spacing.base, marginBottom: 2 },
+  filterChipActive: {
+    backgroundColor: colors.primary, borderRadius: 999, borderWidth: 1, borderColor: colors.primary,
+  },
   countInline: { fontSize: typography.sm, fontWeight: typography.medium, color: colors.textSecondary },
   addBtn: {
-    width: 44, height: 44, borderRadius: 12,
-    alignItems: 'center', justifyContent: 'center',
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    paddingHorizontal: 14, height: 36, borderRadius: 999,
     backgroundColor: colors.primary,
     elevation: 3, shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4,
+    shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.3, shadowRadius: 6,
   },
-  addBtnText: { fontSize: typography.sm, fontWeight: typography.bold, color: colors.white },
+  addBtnText: { fontSize: 12, fontWeight: '700', color: '#fff' },
   bulkDeleteBtn: {
     backgroundColor: '#FFF0F0', padding: spacing.sm,
     borderRadius: 10, borderWidth: 1, borderColor: '#FFCDD2',
@@ -1636,17 +1056,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary + '15',
   },
   filterBadge: {
-    position: 'absolute', top: -5, right: -5,
+    position: 'absolute', top: 0, right: 0,
     minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4,
     backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center',
     borderWidth: 1.5, borderColor: colors.background,
   },
   filterBadgeText: { fontSize: 11, fontWeight: '700', color: colors.white },
   deleteBtn: {
-    backgroundColor: '#FFF0F0',
     width: 40,
     height: 40,
-    borderRadius: 10,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1664,21 +1082,19 @@ const styles = StyleSheet.create({
 
   filtersScroll: { flexGrow: 0, flexShrink: 0 },
   filtersContainer: {
-    paddingHorizontal: spacing.base, paddingVertical: spacing.md,
+    paddingHorizontal: spacing.base, paddingVertical: 10,
     gap: spacing.sm, flexDirection: 'row', alignItems: 'center',
   },
   filterChip: {
-    paddingHorizontal: spacing.md, paddingVertical: spacing.xs,
+    paddingHorizontal: 14, paddingVertical: 6,
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    borderRadius: 20, backgroundColor: colors.white,
-    borderWidth: 1, borderColor: colors.border,
-    minHeight: 44, justifyContent: 'center',
+    minHeight: 40, justifyContent: 'center',
   },
   filterText: { fontSize: typography.sm, color: colors.textSecondary, fontWeight: typography.medium },
 
   listContent: {
     paddingHorizontal: spacing.base, paddingBottom: spacing.xl,
-    paddingTop: spacing.xs, gap: spacing.sm,
+    paddingTop: spacing.xs, gap: 10,
   },
   leadCard: {
     backgroundColor: colors.white, borderRadius: 14,
@@ -1691,7 +1107,7 @@ const styles = StyleSheet.create({
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   avatar: {
     width: 40, height: 40, borderRadius: 20,
-    backgroundColor:'#00BCD4' , justifyContent: 'center', alignItems: 'center',
+    backgroundColor:'#0EA5E9' , justifyContent: 'center', alignItems: 'center',
   },
   avatarText: { fontSize: typography.md, fontWeight: typography.bold, color: colors.primary },
   leadInfo: { flex: 1 },
@@ -1711,18 +1127,9 @@ const styles = StyleSheet.create({
   },
   sectionTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sectionDot: { width: 8, height: 8, borderRadius: 4 },
-  sectionTitle: {
-    fontSize: typography.sm, fontWeight: typography.bold,
-    color: colors.textPrimary, letterSpacing: 0.3,
-  },
-  sectionCountPill: {
-    backgroundColor: colors.border, borderRadius: 10,
-    paddingHorizontal: 9, paddingVertical: 2,
-  },
-  sectionCount: {
-    fontSize: typography.xs, color: colors.textSecondary,
-    fontWeight: typography.bold,
-  },
+  sectionTitle: { fontSize: 14, fontWeight: '700' },
+  sectionCountPill: { paddingHorizontal: 10, paddingVertical: 2 },
+  sectionCount: { fontSize: 11, fontWeight: '700', fontFamily: 'monospace' },
   emptyState: { alignItems: 'center', paddingTop: 80, paddingHorizontal: spacing.xl, gap: spacing.sm },
   emptyIconWrap: {
     width: 76, height: 76, borderRadius: 38,
@@ -1735,15 +1142,15 @@ const styles = StyleSheet.create({
   },
   emptyBtnText: { fontSize: typography.sm, fontWeight: typography.bold, color: colors.white },
   chipCount: {
-    minWidth: 22, height: 20, borderRadius: 10, paddingHorizontal: 6, backgroundColor: colors.textPrimary,
+    minWidth: 24, height: 18, borderRadius: 9, paddingHorizontal: 6, backgroundColor: 'rgba(255,255,255,0.25)',
     alignItems: 'center', justifyContent: 'center',
   },
-  chipCountText: { fontSize: 11, fontWeight: '700', color: '#fff' },
+  chipCountText: { fontSize: 10, fontWeight: '700', color: '#fff', fontFamily: 'monospace' },
   activeFiltersBar: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
     marginHorizontal: spacing.base, marginBottom: spacing.xs,
     paddingHorizontal: spacing.md, paddingVertical: 7, borderRadius: 10,
-    backgroundColor: colors.primaryLight, borderWidth: 1, borderColor: colors.primary + '30',
+    backgroundColor: 'rgba(255,255,255,0.7)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.9)',
   },
   activeFiltersText: { flex: 1, fontSize: typography.xs, color: colors.primary, fontWeight: typography.semiBold },
   activeFiltersClear: { fontSize: typography.xs, color: colors.primary, fontWeight: typography.bold },
@@ -1751,83 +1158,4 @@ const styles = StyleSheet.create({
   customFieldRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   customFieldLabel: { fontSize: typography.xs, color: colors.textLight, fontWeight: '600' },
   customFieldValue: { fontSize: typography.xs, color: colors.textSecondary },
-});
-
-const addStyles = StyleSheet.create({
-  kav: { flex: 1, justifyContent: 'flex-end' },
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.5)' },
-  sheet: {
-    backgroundColor: colors.white,
-    borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    maxHeight: '92%',
-  },
-  handle: {
-    width: 36, height: 4, borderRadius: 2, backgroundColor: colors.border,
-    alignSelf: 'center', marginTop: spacing.sm, marginBottom: 2,
-  },
-  sheetHeader: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    padding: spacing.base, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  sheetTitle: { fontSize: typography.lg, fontWeight: typography.bold, color: colors.textPrimary },
-  scroll: { flexGrow: 0 },
-  scrollContent: { padding: spacing.base, paddingTop: 0 },
-  sectionLabel: {
-    fontSize: 11, fontWeight: typography.bold, color: colors.textLight,
-    letterSpacing: 0.8, marginTop: spacing.md, marginBottom: 2,
-  },
-  label: {
-    fontSize: typography.sm, fontWeight: typography.semiBold,
-    color: colors.textPrimary, marginBottom: spacing.xs, marginTop: spacing.md,
-  },
-  input: {
-    backgroundColor: colors.background, borderRadius: 10,
-    padding: spacing.md, minHeight: 48, fontSize: typography.base,
-    color: colors.textPrimary, borderWidth: 1, borderColor: colors.border,
-  },
-  inputError: { borderColor: colors.error, backgroundColor: '#FFF5F5' },
-  errText: { fontSize: 12, color: colors.error, marginTop: 3, marginLeft: 2 },
-  pickerBtn: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-  },
-  pickerValue: { fontSize: typography.base, color: colors.textPrimary },
-  pickerPlaceholder: { fontSize: typography.base, color: colors.textLight },
-  pickerList: {
-    backgroundColor: colors.white, borderRadius: 10, marginTop: 4,
-    borderWidth: 1, borderColor: colors.border, overflow: 'hidden',
-  },
-  pickerItem: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: spacing.md, paddingVertical: spacing.md,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  pickerItemActive: { backgroundColor: colors.primaryLight },
-  pickerItemText: { fontSize: typography.base, color: colors.textPrimary },
-  pickerItemTextActive: { color: colors.primary, fontWeight: typography.semiBold },
-  statusChipRow: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm,
-  },
-  statusChip: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: spacing.sm + 2, paddingVertical: spacing.xs + 2,
-    borderRadius: 20, borderWidth: 1.5, borderColor: colors.border,
-    backgroundColor: colors.background,
-  },
-  statusChipDot: { width: 8, height: 8, borderRadius: 4 },
-  statusChipText: { fontSize: typography.sm, color: colors.textPrimary },
-  footer: {
-    flexDirection: 'row', gap: spacing.md,
-    padding: spacing.base, borderTopWidth: 1, borderTopColor: colors.border,
-  },
-  cancelBtn: {
-    flex: 1, minHeight: 48, justifyContent: 'center', borderRadius: 12,
-    borderWidth: 1, borderColor: colors.border, alignItems: 'center',
-  },
-  cancelText: { fontSize: typography.base, color: colors.textSecondary, fontWeight: typography.semiBold },
-  saveBtn: {
-    flex: 2, minHeight: 48, justifyContent: 'center', borderRadius: 12,
-    backgroundColor: colors.primary, alignItems: 'center',
-  },
-  saveText: { fontSize: typography.base, color: colors.white, fontWeight: typography.bold },
-  btnDisabled: { opacity: 0.6 },
 });

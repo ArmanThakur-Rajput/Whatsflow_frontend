@@ -156,7 +156,7 @@ export default function PerformanceDashboardScreen() {
         </View>
       </View>
 
-      <FlatList
+      <FlatList removeClippedSubviews windowSize={7} initialNumToRender={10} maxToRenderPerBatch={8}
         data={sorted}
         keyExtractor={(item) => item.employee._id}
         renderItem={({ item }) => <EmployeeCard item={item} />}
@@ -241,7 +241,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.08,
     shadowRadius: 4,
     borderWidth: 1,
-    borderColor: '#F0F0F0',
+    borderColor: '#F3F4F6',
   },
   cardHeader: {
     flexDirection: 'row',
@@ -305,7 +305,7 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
-    backgroundColor: '#F0F0F0',
+    backgroundColor: '#F3F4F6',
     marginVertical: spacing.sm,
   },
   lifetimeRow: {
@@ -332,7 +332,7 @@ const styles = StyleSheet.create({
   },
   conversionBg: {
     height: 6,
-    backgroundColor: '#F0F0F0',
+    backgroundColor: '#F3F4F6',
     borderRadius: 3,
     overflow: 'hidden',
     marginBottom: 4,

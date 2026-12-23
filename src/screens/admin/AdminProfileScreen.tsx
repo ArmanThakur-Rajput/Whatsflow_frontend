@@ -67,6 +67,8 @@ export default function AdminProfileScreen() {
                     <MenuItem icon="person-outline" label="Edit Profile" onPress={() => navigation.navigate('EditProfile')} />
                     <View style={styles.divider} />
                     <MenuItem icon="lock-closed-outline" label="Change Password" onPress={() => navigation.navigate('ChangePassword')} />
+                    <MenuItem icon="logo-whatsapp" label="WhatsApp connector" onPress={() => navigation.navigate('WhatsAppSettings')} />
+                    <MenuItem icon="sparkles-outline" label="Riva AI" onPress={() => navigation.navigate('RivaAI')} />
                     <View style={styles.divider} />
                     <MenuItem icon="paper-plane-outline" label="Send Notification" onPress={() => navigation.navigate('SendNotification')} />
                 </View>

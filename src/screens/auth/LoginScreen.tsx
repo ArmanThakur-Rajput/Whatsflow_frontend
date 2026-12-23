@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import KeyboardSafeView from '../../components/common/KeyboardSafeView';
 import {
   View, Text, StyleSheet, TouchableOpacity,
-  KeyboardAvoidingView, ScrollView,
+  ScrollView,
 } from 'react-native';
 import { TextInput } from 'react-native-paper';
 import Toast from 'react-native-toast-message';
@@ -54,9 +55,8 @@ export default function LoginScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardSafeView
       style={styles.container}
-      behavior={keyboardAvoidingBehavior}
     >
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -115,7 +115,7 @@ export default function LoginScreen() {
           </TouchableOpacity>
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardSafeView>
   );
 }
 

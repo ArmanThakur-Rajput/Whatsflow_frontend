@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, Pressable,
-  TextInput, Alert, RefreshControl, Image, ScrollView, Animated,
+  Alert, RefreshControl, ScrollView, Animated,
   ActivityIndicator, AccessibilityInfo,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,8 +9,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { usePropertyStore, Property } from '../../store/propertyStore';
 import { colors } from '../../theme/colors';
+import { GlassBackground, GlassSearchBar, glassSurface, glassTokens, MONO, activeFill } from '../../components/glass';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
+import { PropertyRowCard } from '../../components/properties/PropertyRowCard';
 // legacy import: the plain 'expo-file-system' import breaks documentDirectory /
 // writeAsStringAsync on newer Expo SDKs (SDK 54)
 import * as FileSystem from 'expo-file-system/legacy';
@@ -22,16 +24,6 @@ let lastFetchedAt = 0;                     // module level → screen switch par
 export const invalidatePropertiesCache = () => { lastFetchedAt = 0; };
 
 // ── Constants ─────────────────────────────────────────────────────────────────
-const STATUS_COLORS: Record<string, { bg: string; text: string; dot: string; label: string }> = {
-  available: { bg: '#ECFDF5', text: '#047857', dot: '#10B981', label: 'Available' },
-  sold:      { bg: '#FEF2F2', text: '#B91C1C', dot: '#EF4444', label: 'Sold' },
-  rented:    { bg: '#FEF9E7', text: '#B45309', dot: '#F59E0B', label: 'Rented' },
-};
-
-const TYPE_ICONS: Record<string, string> = {
-  Flat: 'home', Shop: 'storefront', Plot: 'map',
-};
-
 type Range = { label: string; min: number | null; max: number | null };
 
 const SALE_BUDGETS: Range[] = [
@@ -74,24 +66,26 @@ const BHK_CHIPS = [
   { key: '4bhk+',  label: '4 BHK+' },
 ];
 
-const HERO_HEIGHT = 150;
+// Top segmented tabs: All / Ready to Move / Under Construction
+type PossessionTab = 'all' | 'ready' | 'construction';
+const POSSESSION_TABS: { key: PossessionTab; label: string }[] = [
+  { key: 'all',          label: 'All' },
+  { key: 'ready',        label: 'Ready to Move' },
+  { key: 'construction', label: 'Under Construction' },
+];
+const matchesPossession = (item: any, tab: PossessionTab) => {
+  if (tab === 'all') return true;
+  const v = String(item?.possession ?? '').toLowerCase();
+  return tab === 'ready' ? v.includes('ready') : v.includes('construction');
+};
 
-const hasValue = (v: any) => v !== undefined && v !== null && String(v).trim() !== '';
+const HERO_HEIGHT = 150;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const parsePrice = (raw: any): number | null => {
   const n = parseFloat(String(raw ?? '').replace(/[^0-9.]/g, ''));
   return isNaN(n) ? null : n;
 };
-
-function formatPrice(raw: string) {
-  if (!raw) return '—';
-  const n = parseFloat(String(raw).replace(/[^0-9.]/g, ''));
-  if (isNaN(n)) return String(raw);
-  if (n >= 10000000) return `₹${(n / 10000000).toFixed(2)} Cr`;
-  if (n >= 100000)   return `₹${(n / 100000).toFixed(2)} L`;
-  return `₹${n.toLocaleString('en-IN')}`;
-}
 
 const typeKey = (item: any): string =>
   String(item?.propertyType ?? '').replace(/\s+/g, '').toLowerCase();
@@ -138,17 +132,15 @@ function usePulse() {
 const Bone = ({ style }: { style: any }) => <View style={[styles.bone, style]} />;
 
 const SkeletonCard = () => (
-  <View style={styles.card}>
-    <Bone style={{ height: HERO_HEIGHT, borderRadius: 0 }} />
-    <View style={styles.cardBody}>
-      <Bone style={{ height: 18, width: '65%' }} />
-      <Bone style={{ height: 13, width: '45%', marginTop: 10 }} />
-      <Bone style={{ height: 22, width: '35%', marginTop: 14 }} />
-      <Bone style={{ height: 38, width: '100%', marginTop: 14, borderRadius: 12 }} />
-      <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: 16 }}>
-        <Bone style={{ height: 44, flex: 1, borderRadius: 12 }} />
-        <Bone style={{ height: 44, flex: 1, borderRadius: 12 }} />
+  <View style={[glassSurface(16), { padding: 12, marginBottom: 10 }]}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <View style={{ flex: 1 }}>
+        <Bone style={{ height: 11, width: '25%' }} />
+        <Bone style={{ height: 16, width: '70%', marginTop: 10 }} />
+        <Bone style={{ height: 12, width: '50%', marginTop: 8 }} />
+        <Bone style={{ height: 18, width: '40%', marginTop: 12 }} />
       </View>
+      <Bone style={{ height: 96, width: 96, borderRadius: 14 }} />
     </View>
   </View>
 );
@@ -169,18 +161,18 @@ const SkeletonList = ({ bottomInset }: { bottomInset: number }) => {
 
 // ── Filter building blocks ────────────────────────────────────────────────────
 const FilterChip = ({
-  label, icon, active, onPress,
-}: { label: string; icon?: string; active: boolean; onPress: () => void }) => (
+  label, icon, active, onPress, iconColor,
+}: { label: string; icon?: string; active: boolean; onPress: () => void; iconColor?: string }) => (
   <TouchableOpacity
-    style={[styles.fChip, active && styles.fChipActive]}
+    style={[styles.fChip, active && styles.fChipActive, active && { backgroundColor: activeFill(), borderColor: activeFill() }]}
     onPress={onPress}
     activeOpacity={0.8}
     accessibilityRole="button"
     accessibilityLabel={label}
     accessibilityState={{ selected: active }}
   >
-    {icon ? <Ionicons name={icon as any} size={14} color={active ? colors.white : colors.textSecondary} /> : null}
-    <Text style={[styles.fChipText, active && { color: colors.white }]}>{label}</Text>
+    {icon ? <Ionicons name={icon as any} size={14} color={active ? '#fff' : (iconColor ?? colors.primary)} /> : null}
+    <Text style={[styles.fChipText, active && { color: '#fff', fontWeight: '700' }]}>{label}</Text>
   </TouchableOpacity>
 );
 
@@ -201,135 +193,6 @@ const FilterRow = ({
   </View>
 );
 
-// ── Property Card ─────────────────────────────────────────────────────────────
-const Spec = ({ icon, label }: { icon: string; label: string }) => (
-  <View style={styles.spec}>
-    <Ionicons name={icon as any} size={14} color={colors.primary} />
-    <Text style={styles.specText} numberOfLines={1}>{label}</Text>
-  </View>
-);
-
-const PropertyCard = React.memo(({
-  item, onPress, onEdit, onDelete,
-}: {
-  item: Property;
-  onPress: (item: Property) => void;
-  onEdit: (item: Property) => void;
-  onDelete: (item: Property) => void;
-}) => {
-  const st = STATUS_COLORS[item.status] || STATUS_COLORS.available;
-  const icon = TYPE_ICONS[item.propertyType] || 'business';
-  const [imgFailed, setImgFailed] = React.useState(false);
-  const [imgLoaded, setImgLoaded] = React.useState(false);
-
-  const photos = (((item as any).photos || []) as string[]).filter(Boolean);
-  const photo = photos[0];
-  const showPhoto = !!photo && !imgFailed;
-  const isRent = (item as any).listingType === 'Rent';
-
-  const specs: { icon: string; label: string }[] = [];
-  if (hasValue(item.propertyType)) specs.push({ icon: 'layers-outline', label: String(item.propertyType) });
-  if (hasValue(item.floor))        specs.push({ icon: 'business-outline', label: `Floor ${item.floor}` });
-  if (hasValue(item.carpetArea))   specs.push({ icon: 'resize-outline', label: `${item.carpetArea} carpet` });
-
-  return (
-    <Pressable
-      onPress={() => onPress(item)}
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
-      accessibilityRole="button"
-      accessibilityLabel={`${item.projectName}, ${st.label}, ${formatPrice(item.price)}`}
-      accessibilityHint="Opens property details"
-    >
-      {/* Hero image */}
-      <View style={styles.hero}>
-        {showPhoto ? (
-          <>
-            {!imgLoaded && (
-              <View style={[StyleSheet.absoluteFill, styles.heroFallback]}>
-                <ActivityIndicator size="small" color={colors.primary} />
-              </View>
-            )}
-            <Image
-              source={{ uri: photo }}
-              style={StyleSheet.absoluteFill}
-              resizeMode="cover"
-              onLoad={() => setImgLoaded(true)}
-              onError={() => setImgFailed(true)}
-              accessibilityIgnoresInvertColors
-            />
-            <View style={styles.heroScrim} pointerEvents="none" />
-          </>
-        ) : (
-          <View style={[StyleSheet.absoluteFill, styles.heroFallback]}>
-            <Ionicons name={icon as any} size={44} color={colors.primary} style={{ opacity: 0.55 }} />
-          </View>
-        )}
-
-        <View style={[styles.statusPill, { backgroundColor: st.bg }]}>
-          <View style={[styles.statusDot, { backgroundColor: st.dot }]} />
-          <Text style={[styles.statusText, { color: st.text }]}>{st.label}</Text>
-        </View>
-
-        {photos.length > 1 && (
-          <View style={styles.photoCount}>
-            <Ionicons name="images-outline" size={12} color="#fff" />
-            <Text style={styles.photoCountText}>{photos.length}</Text>
-          </View>
-        )}
-      </View>
-
-      {/* Body */}
-      <View style={styles.cardBody}>
-        <Text style={styles.cardTitle} numberOfLines={1}>{item.projectName}</Text>
-
-        <View style={styles.locationRow}>
-          <Ionicons name="location-outline" size={14} color={colors.textSecondary} />
-          <Text style={styles.cardSub} numberOfLines={1}>{item.location || 'No location'}</Text>
-        </View>
-
-        <Text style={styles.priceText}>
-          {formatPrice(item.price)}
-          {isRent ? <Text style={styles.priceSuffix}> / month</Text> : null}
-        </Text>
-
-        {specs.length > 0 && (
-          <View style={styles.specRow}>
-            {specs.map((s, i) => (
-              <React.Fragment key={s.label}>
-                {i > 0 && <View style={styles.specDivider} />}
-                <Spec icon={s.icon} label={s.label} />
-              </React.Fragment>
-            ))}
-          </View>
-        )}
-
-        <View style={styles.cardActions}>
-          <TouchableOpacity
-            style={[styles.actionBtn, styles.editBtn]}
-            onPress={() => onEdit(item)}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel={`Edit ${item.projectName}`}
-          >
-            <Ionicons name="create-outline" size={18} color={colors.primary} />
-            <Text style={[styles.actionLabel, { color: colors.primary }]}>Edit</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.actionBtn, styles.deleteBtn]}
-            onPress={() => onDelete(item)}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel={`Delete ${item.projectName}`}
-          >
-            <Ionicons name="trash-outline" size={18} color="#DC2626" />
-            <Text style={[styles.actionLabel, { color: '#DC2626' }]}>Delete</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </Pressable>
-  );
-});
-
 // ── Main Screen ───────────────────────────────────────────────────────────────
 export default function AdminPropertiesScreen() {
   const navigation = useNavigation<any>();
@@ -341,7 +204,8 @@ export default function AdminPropertiesScreen() {
   const [budgetIdx, setBudgetIdx] = React.useState<number | null>(null);  // intent ke andar
   const [typeF, setTypeF] = React.useState<string | null>(null);          // flat | shop | plot | commercial
   const [bhkF, setBhkF] = React.useState<string | null>(null);            // type=flat ke andar
-  const [filtersOpen, setFiltersOpen] = React.useState(true);
+  const [filtersOpen, setFiltersOpen] = React.useState(false);   // closed by default
+  const [tab, setTab] = React.useState<PossessionTab>('all');
   const [refreshing, setRefreshing] = React.useState(false);
   const [exporting, setExporting] = React.useState(false);
 
@@ -385,7 +249,8 @@ export default function AdminPropertiesScreen() {
     setSearch(''); setIntent(null); setBudgetIdx(null); setTypeF(null); setBhkF(null);
   };
 
-  const filtered = React.useMemo(() => {
+  // everything except the possession tab (so tab counts stay meaningful)
+  const baseFiltered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.filter((p) => {
       if (intent != null && String((p as any).listingType ?? '').toLowerCase() !== intent) return false;
@@ -405,6 +270,17 @@ export default function AdminPropertiesScreen() {
       );
     });
   }, [data, search, intent, budget, typeF, bhkF]);
+
+  const tabCounts = React.useMemo(() => ({
+    all: baseFiltered.length,
+    ready: baseFiltered.filter((p) => matchesPossession(p, 'ready')).length,
+    construction: baseFiltered.filter((p) => matchesPossession(p, 'construction')).length,
+  }), [baseFiltered]);
+
+  const filtered = React.useMemo(
+    () => (tab === 'all' ? baseFiltered : baseFiltered.filter((p) => matchesPossession(p, tab))),
+    [baseFiltered, tab]
+  );
 
   const handleDelete = React.useCallback((item: Property) => {
     Alert.alert('Delete Property', `Delete "${item.projectName}"? This can't be undone.`, [
@@ -455,7 +331,7 @@ export default function AdminPropertiesScreen() {
 
   const renderItem = React.useCallback(
     ({ item }: { item: Property }) => (
-      <PropertyCard item={item} onPress={handleOpen} onEdit={handleEdit} onDelete={handleDelete} />
+      <PropertyRowCard item={item} onPress={handleOpen} onEdit={handleEdit} onDelete={handleDelete} />
     ),
     [handleOpen, handleEdit, handleDelete]
   );
@@ -464,19 +340,23 @@ export default function AdminPropertiesScreen() {
   // Skeleton sirf tab jab pehli baar load ho raha ho aur koi data na ho
   const showSkeleton = isLoading && !refreshing && data.length === 0;
 
+  const g = glassTokens();
+  const tabLabel = POSSESSION_TABS.find((t) => t.key === tab)?.label ?? '';
+
   return (
+    <GlassBackground>
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* ── Header ── */}
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.headerTitle}>Properties</Text>
-          <Text style={styles.headerSub}>
-            {stats.total ?? data.length} total · {stats.available ?? 0} available
+          <Text style={[styles.headerTitle, { color: g.ink }]} accessibilityRole="header">Properties</Text>
+          <Text style={[styles.headerSub, { color: g.body }]}>
+            {stats.total ?? data.length} total • {stats.available ?? 0} available
           </Text>
         </View>
         <View style={styles.headerBtns}>
           <TouchableOpacity
-            style={styles.exportBtn}
+            style={[glassSurface(999), styles.exportBtn]}
             onPress={handleExportCSV}
             disabled={exporting}
             activeOpacity={0.7}
@@ -486,8 +366,8 @@ export default function AdminPropertiesScreen() {
           >
             {exporting
               ? <ActivityIndicator size="small" color={colors.primary} />
-              : <Ionicons name="download-outline" size={18} color={colors.primary} />}
-            <Text style={styles.exportLabel}>CSV</Text>
+              : <Ionicons name="download-outline" size={16} color={g.primaryDark} />}
+            <Text style={[styles.exportLabel, { color: g.primaryDark }]}>CSV</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.addBtn}
@@ -496,62 +376,74 @@ export default function AdminPropertiesScreen() {
             accessibilityRole="button"
             accessibilityLabel="Add new property"
           >
-            <Ionicons name="add" size={24} color={colors.white} />
+            <Ionicons name="add" size={18} color="#fff" />
+            <Text style={styles.addLabel}>Add</Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* ── Search + filter toggle ── */}
-      <View style={styles.searchRow}>
-        <View style={styles.searchWrap}>
-          <Ionicons name="search-outline" size={18} color={colors.textSecondary} style={{ marginLeft: spacing.md }} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search by name, location, type…"
-            placeholderTextColor={colors.textLight}
-            value={search}
-            onChangeText={setSearch}
-            returnKeyType="search"
-            autoCorrect={false}
-            accessibilityLabel="Search properties"
-          />
-          {search ? (
+      {/* ── Section tabs: All / Ready to Move / Under Construction ── */}
+      <View style={[glassSurface(999), styles.tabs]} accessibilityRole="tablist">
+        {POSSESSION_TABS.map((t) => {
+          const active = tab === t.key;
+          return (
             <TouchableOpacity
-              onPress={() => setSearch('')}
-              style={styles.clearBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Clear search"
+              key={t.key}
+              style={[styles.tab, active && styles.tabActive, active && { backgroundColor: activeFill(), shadowColor: activeFill() }]}
+              onPress={() => setTab(t.key)}
+              activeOpacity={0.8}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={`${t.label}, ${tabCounts[t.key]} properties`}
             >
-              <Ionicons name="close-circle" size={18} color={colors.textLight} />
+              <Text style={[styles.tabText, { color: active ? '#fff' : g.body }, active && { fontWeight: '700' }]} numberOfLines={1} allowFontScaling={false}>
+                {t.label}
+              </Text>
+              <View style={[styles.tabCount, { backgroundColor: active ? 'rgba(255,255,255,0.25)' : 'rgba(14,165,233,0.12)' }]}>
+                <Text style={[styles.tabCountText, { color: active ? '#fff' : g.primaryDark }]}>{tabCounts[t.key]}</Text>
+              </View>
             </TouchableOpacity>
-          ) : null}
-        </View>
-        <TouchableOpacity
-          style={[styles.filterToggle, filtersOpen && styles.filterToggleOn]}
-          onPress={() => setFiltersOpen((v) => !v)}
-          activeOpacity={0.8}
-          accessibilityRole="button"
-          accessibilityLabel={filtersOpen ? 'Hide filters' : 'Show filters'}
-          accessibilityState={{ expanded: filtersOpen }}
-        >
-          <Ionicons name="options-outline" size={20} color={filtersOpen ? colors.white : colors.primary} />
-          {activeCount > 0 && (
-            <View style={styles.filterBadge}>
-              <Text style={styles.filterBadgeText}>{activeCount}</Text>
-            </View>
-          )}
-        </TouchableOpacity>
+          );
+        })}
       </View>
 
-      {/* ── Filters: Intent → Budget, Type → BHK ── */}
+      {/* ── Search + filter toggle ── */}
+      <View style={styles.searchRow}>
+        <GlassSearchBar
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search by name, location, type..."
+          accessibilityLabel="Search properties"
+          right={
+            <TouchableOpacity
+              onPress={() => setFiltersOpen((v) => !v)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 6 }}
+              accessibilityRole="button"
+              accessibilityLabel={filtersOpen ? 'Hide filters' : 'Show filters'}
+              accessibilityState={{ expanded: filtersOpen }}
+              style={styles.filterToggle}
+            >
+              <Ionicons name={filtersOpen ? 'options' : 'options-outline'} size={20} color={g.primaryDark} />
+              {activeCount > 0 && (
+                <View style={styles.filterBadge}>
+                  <Text style={styles.filterBadgeText}>{activeCount}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          }
+        />
+      </View>
+
+      {/* ── Filters: Intent → Budget, Type → BHK (collapsed until the filter icon is tapped) ── */}
       {filtersOpen && (
-        <View style={styles.filterPanel}>
+        <View style={[glassSurface(16), styles.filterPanel]}>
           <FilterRow label="Intent">
             {INTENTS.map((it) => (
               <FilterChip
                 key={it.key}
                 label={it.label}
                 icon={it.icon}
+                iconColor={it.key === 'sale' ? g.primaryDark : colors.primary}
                 active={intent === it.key}
                 onPress={() => toggleIntent(it.key)}
               />
@@ -577,6 +469,7 @@ export default function AdminPropertiesScreen() {
                 key={t.key}
                 label={t.label}
                 icon={t.icon}
+                iconColor={t.key === 'plot' ? g.emerald : t.key === 'commercial' ? g.body : colors.primary}
                 active={typeF === t.key}
                 onPress={() => toggleType(t.key)}
               />
@@ -603,8 +496,8 @@ export default function AdminPropertiesScreen() {
               accessibilityRole="button"
               accessibilityLabel="Reset all filters"
             >
-              <Ionicons name="refresh-outline" size={14} color={colors.primary} />
-              <Text style={styles.resetText}>Reset filters</Text>
+              <Ionicons name="refresh-outline" size={14} color={g.primaryDark} />
+              <Text style={[styles.resetText, { color: g.primaryDark }]}>Reset filters</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -614,10 +507,11 @@ export default function AdminPropertiesScreen() {
       {showSkeleton ? (
         <SkeletonList bottomInset={listBottom} />
       ) : (
-        <FlatList
+        <FlatList removeClippedSubviews windowSize={7} initialNumToRender={10} maxToRenderPerBatch={8}
           data={filtered}
           keyExtractor={(item) => item._id}
           renderItem={renderItem}
+          ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
@@ -631,8 +525,8 @@ export default function AdminPropertiesScreen() {
             />
           }
           ListHeaderComponent={
-            isFiltering && filtered.length > 0 ? (
-              <Text style={styles.resultText}>
+            (isFiltering || tab !== 'all') && filtered.length > 0 ? (
+              <Text style={[styles.resultText, { color: g.body }]}>
                 {filtered.length} {filtered.length === 1 ? 'property' : 'properties'} found
               </Text>
             ) : null
@@ -641,113 +535,120 @@ export default function AdminPropertiesScreen() {
             <View style={styles.empty}>
               <View style={styles.emptyIcon}>
                 <Ionicons
-                  name={isFiltering ? 'search-outline' : 'business-outline'}
+                  name={isFiltering || tab !== 'all' ? 'search-outline' : 'business-outline'}
                   size={34}
                   color={colors.primary}
                 />
               </View>
-              <Text style={styles.emptyTitle}>
-                {isFiltering ? 'No matching properties' : 'No properties yet'}
+              <Text style={[styles.emptyTitle, { color: g.ink }]}>
+                {isFiltering ? 'No matching properties' : tab !== 'all' ? `No ${tabLabel} properties` : 'No properties yet'}
               </Text>
-              <Text style={styles.emptyText}>
+              <Text style={[styles.emptyText, { color: g.body }]}>
                 {isFiltering
                   ? 'Try a different keyword or clear the filters.'
-                  : 'Add your first property to start managing your listings.'}
+                  : tab !== 'all'
+                    ? 'Properties marked with this possession status will show up here.'
+                    : 'Add your first property to start managing your listings.'}
               </Text>
               <TouchableOpacity
                 style={styles.emptyBtn}
-                onPress={isFiltering ? clearFilters : handleAdd}
+                onPress={isFiltering ? clearFilters : tab !== 'all' ? () => setTab('all') : handleAdd}
                 activeOpacity={0.85}
                 accessibilityRole="button"
               >
-                <Ionicons name={isFiltering ? 'close-outline' : 'add'} size={18} color={colors.white} />
-                <Text style={styles.emptyBtnText}>{isFiltering ? 'Clear filters' : 'Add property'}</Text>
+                <Ionicons name={isFiltering || tab !== 'all' ? 'close-outline' : 'add'} size={18} color={colors.white} />
+                <Text style={styles.emptyBtnText}>{isFiltering ? 'Clear filters' : tab !== 'all' ? 'Show all' : 'Add property'}</Text>
               </TouchableOpacity>
             </View>
           }
         />
       )}
     </SafeAreaView>
+    </GlassBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  container:       { flex: 1, backgroundColor: colors.background },
+  container:       { flex: 1, backgroundColor: 'transparent' },
 
   // Header
   header:          { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: spacing.base, paddingTop: spacing.base, paddingBottom: spacing.md },
-  headerTitle:     { fontSize: typography.xl, fontWeight: typography.bold, color: colors.textPrimary },
-  headerSub:       { fontSize: typography.sm, color: colors.textSecondary, marginTop: 2 },
-  headerBtns:      { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  exportBtn:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, borderWidth: 1.5, borderColor: colors.primary, borderRadius: 12, paddingHorizontal: spacing.md },
-  exportLabel:     { fontSize: typography.sm, color: colors.primary, fontWeight: typography.semiBold },
-  addBtn:          { backgroundColor: colors.primary, width: 44, height: 44, borderRadius: 14, justifyContent: 'center', alignItems: 'center', elevation: 3, shadowColor: colors.primary, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.25, shadowRadius: 6 },
+  headerTitle:     { fontSize: 22, fontWeight: '800', letterSpacing: -0.3, lineHeight: 30 },
+  headerSub:       { fontSize: 12, fontWeight: '500', marginTop: 2 },
+  headerBtns:      { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  exportBtn:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, height: 34, paddingHorizontal: 12 },
+  exportLabel:     { fontSize: 12, fontWeight: '700' },
+  addBtn:          { flexDirection: 'row', alignItems: 'center', gap: 2, height: 36, paddingLeft: 10, paddingRight: 14, borderRadius: 999, backgroundColor: colors.primary, elevation: 3, shadowColor: colors.primary, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.3, shadowRadius: 6 },
+  addLabel:        { color: '#fff', fontSize: 12, fontWeight: '700' },
+
+  // Possession tabs
+  tabs:            { flexDirection: 'row', alignItems: 'center', marginHorizontal: spacing.base, marginBottom: spacing.md, padding: 3, gap: 0 },
+  tab:             { flexGrow: 1, flexShrink: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 34, paddingHorizontal: 8, borderRadius: 999 },
+  tabActive:       { backgroundColor: colors.primary, elevation: 2, shadowColor: colors.primary, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.28, shadowRadius: 6 },
+  tabText:         { fontSize: 11, fontWeight: '600' },
+  tabCount:        { minWidth: 18, height: 16, borderRadius: 8, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
+  tabCountText:    { fontSize: 9, fontWeight: '700', fontFamily: MONO },
 
   // Search
-  searchRow:       { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginHorizontal: spacing.base },
-  searchWrap:      { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white, borderRadius: 14, borderWidth: 1, borderColor: colors.border, minHeight: 48 },
-  searchInput:     { flex: 1, paddingVertical: 12, paddingHorizontal: spacing.sm, fontSize: typography.sm, color: colors.textPrimary },
-  clearBtn:        { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
-  filterToggle:    { width: 48, height: 48, borderRadius: 14, borderWidth: 1.5, borderColor: colors.primary, backgroundColor: colors.white, justifyContent: 'center', alignItems: 'center' },
-  filterToggleOn:  { backgroundColor: colors.primary },
-  filterBadge:     { position: 'absolute', top: -6, right: -6, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.background },
-  filterBadgeText: { color: '#fff', fontSize: 10, fontWeight: '700' },
+  searchRow:       { marginHorizontal: spacing.base },
+  filterToggle:    { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
+  filterBadge:     { position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, paddingHorizontal: 3, borderRadius: 8, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  filterBadgeText: { color: '#fff', fontSize: 9, fontWeight: '700' },
 
   // Filter panel
-  filterPanel:     { backgroundColor: colors.white, marginHorizontal: spacing.base, marginTop: spacing.sm, borderRadius: 16, borderWidth: 1, borderColor: colors.border, paddingVertical: spacing.sm, paddingLeft: spacing.md },
+  filterPanel:     { marginHorizontal: spacing.base, marginTop: spacing.md, paddingVertical: spacing.sm, paddingLeft: spacing.md },
   fRow:            { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
-  fRowNested:      { marginLeft: 14, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: colors.primaryLight },
-  fLabel:          { width: 52, fontSize: typography.xs, fontWeight: typography.semiBold, color: colors.textSecondary },
+  fRowNested:      { marginLeft: 14, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: 'rgba(14,165,233,0.25)' },
+  fLabel:          { width: 52, fontSize: 11, fontWeight: '600', color: '#64748B' },
   fChips:          { alignItems: 'center', gap: spacing.sm, paddingRight: spacing.md },
-  fChip:           { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: colors.border },
+  fChip:           { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32, paddingHorizontal: 12, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.75)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.95)' },
   fChipActive:     { backgroundColor: colors.primary, borderColor: colors.primary },
-  fChipText:       { fontSize: typography.sm, fontWeight: typography.semiBold, color: colors.textSecondary },
+  fChipText:       { fontSize: 11, fontWeight: '600', color: '#334155' },
   resetRow:        { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 36, marginTop: 2 },
-  resetText:       { fontSize: typography.sm, fontWeight: typography.semiBold, color: colors.primary },
+  resetText:       { fontSize: typography.sm, fontWeight: typography.semiBold },
 
-  resultText:      { fontSize: typography.xs, color: colors.textSecondary, marginBottom: spacing.sm, marginLeft: 2 },
+  resultText:      { fontSize: typography.xs, marginBottom: spacing.sm, marginLeft: 2 },
 
-  // Card
-  card:            { backgroundColor: colors.white, borderRadius: 20, marginBottom: spacing.base, overflow: 'hidden', elevation: 3, shadowColor: '#0F172A', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.08, shadowRadius: 10, borderWidth: 1, borderColor: '#EEF0F3' },
+  // Card (frosted glass, image inset)
+  card:            { padding: 10, marginBottom: 12 },
   cardPressed:     { opacity: 0.92 },
-  cardBody:        { padding: 16 },
+  cardBody:        { paddingHorizontal: 4, paddingTop: 12 },
 
-  hero:            { height: HERO_HEIGHT, backgroundColor: colors.primaryLight },
-  heroFallback:    { justifyContent: 'center', alignItems: 'center', backgroundColor: colors.primaryLight },
-  heroScrim:       { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(15,23,42,0.10)' },
+  hero:            { height: HERO_HEIGHT, borderRadius: 16, overflow: 'hidden', backgroundColor: 'rgba(14,165,233,0.12)' },
+  heroFallback:    { justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(14,165,233,0.12)' },
+  heroScrim:       { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(15,23,42,0.08)' },
 
-  statusPill:      { position: 'absolute', top: 12, left: 12, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12 },
-  statusDot:       { width: 7, height: 7, borderRadius: 4 },
-  statusText:      { fontSize: typography.xs, fontWeight: typography.semiBold },
+  statusPill:      { position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+  statusDot:       { width: 6, height: 6, borderRadius: 3 },
+  statusText:      { fontSize: 11, fontWeight: '700' },
 
-  photoCount:      { position: 'absolute', top: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(15,23,42,0.65)', borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4 },
-  photoCountText:  { color: '#fff', fontSize: 11, fontWeight: '600' },
+  photoCount:      { position: 'absolute', top: 10, right: 10, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(15,23,42,0.65)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  photoCountText:  { color: '#fff', fontSize: 11, fontWeight: '600', fontFamily: MONO },
 
-  cardTitle:       { fontSize: typography.lg, fontWeight: typography.bold, color: colors.textPrimary },
-  locationRow:     { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
-  cardSub:         { flex: 1, fontSize: typography.sm, color: colors.textSecondary },
-  priceText:       { fontSize: typography.xl, fontWeight: typography.bold, color: colors.primary, marginTop: 10 },
+  cardTitle:       { fontSize: 16, fontWeight: '800', color: colors.textPrimary },
+  locationRow:     { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  cardSub:         { flex: 1, fontSize: 11, fontWeight: '500', color: colors.textSecondary },
+  priceText:       { fontSize: 17, fontWeight: '800', color: colors.primaryDark, marginTop: 6, fontVariant: ['tabular-nums'] },
   priceSuffix:     { fontSize: typography.sm, fontWeight: '500', color: colors.textSecondary },
 
-  specRow:         { flexDirection: 'row', alignItems: 'center', marginTop: 14, paddingVertical: 10, paddingHorizontal: 12, backgroundColor: '#F8FAFC', borderRadius: 12 },
-  spec:            { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
-  specText:        { fontSize: typography.sm, fontWeight: typography.semiBold, color: colors.textPrimary, flexShrink: 1 },
-  specDivider:     { width: 1, height: 16, backgroundColor: colors.border, marginHorizontal: 10 },
+  specRow:         { flexDirection: 'row', alignItems: 'center', marginTop: 10, paddingVertical: 8, paddingHorizontal: 4, backgroundColor: 'rgba(255,255,255,0.55)', borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.8)' },
+  spec:            { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 4 },
+  specText:        { fontSize: 11, fontWeight: '600', color: '#334155', flexShrink: 1 },
+  specDivider:     { width: 1, height: 16, backgroundColor: 'rgba(148,163,184,0.4)' },
 
-  cardActions:     { flexDirection: 'row', gap: spacing.sm, marginTop: 16 },
-  actionBtn:       { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, borderRadius: 12 },
-  editBtn:         { backgroundColor: colors.primaryLight },
-  deleteBtn:       { backgroundColor: '#FEF2F2' },
-  actionLabel:     { fontSize: typography.sm, fontWeight: typography.semiBold },
+  cardActions:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: 'rgba(148,163,184,0.25)' },
+  actionBtn:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 36, paddingHorizontal: 16 },
+  actionDivider:   { width: 1, height: 16, backgroundColor: 'rgba(148,163,184,0.45)' },
+  actionLabel:     { fontSize: 12, fontWeight: '700' },
 
   // Skeleton
-  bone:            { backgroundColor: '#E5E7EB', borderRadius: 6 },
+  bone:            { backgroundColor: 'rgba(148,163,184,0.3)', borderRadius: 6 },
 
   // Empty
   empty:           { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 56, paddingHorizontal: spacing.base },
-  emptyIcon:       { width: 76, height: 76, borderRadius: 38, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.base },
-  emptyTitle:      { fontSize: typography.lg, fontWeight: typography.bold, color: colors.textPrimary },
-  emptyText:       { fontSize: typography.sm, color: colors.textSecondary, textAlign: 'center', marginTop: 6, lineHeight: 20, maxWidth: 280 },
-  emptyBtn:        { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 20, borderRadius: 12, backgroundColor: colors.primary, marginTop: 20 },
-  emptyBtnText:    { color: colors.white, fontSize: typography.sm, fontWeight: typography.semiBold },
+  emptyIcon:       { width: 76, height: 76, borderRadius: 38, backgroundColor: 'rgba(14,165,233,0.14)', alignItems: 'center', justifyContent: 'center', marginBottom: spacing.base },
+  emptyTitle:      { fontSize: typography.lg, fontWeight: typography.bold },
+  emptyText:       { fontSize: typography.sm, textAlign: 'center', marginTop: 6, lineHeight: 20, maxWidth: 280 },
+  emptyBtn:        { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 20, borderRadius: 999, backgroundColor: colors.primary, marginTop: 20 },
+  emptyBtnText:    { color: '#fff', fontSize: typography.sm, fontWeight: typography.semiBold },
 });

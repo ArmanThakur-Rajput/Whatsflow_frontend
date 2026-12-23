@@ -47,16 +47,20 @@ export default function DashboardScreen() {
   } = useLeadStore();
   const [refreshing, setRefreshing] = React.useState(false);
 
+  // Skip the refetch when the tab is re-focused within 45s; pull-to-refresh forces it.
+  const lastLoad = React.useRef(0);
   useFocusEffect(
     React.useCallback(() => {
+      if (Date.now() - lastLoad.current < 45_000) return;
+      lastLoad.current = Date.now();
       fetchDashboardStats();
       fetchTodayFollowUps();
-      return () => { };
     }, [])
   );
 
   const onRefresh = async () => {
     setRefreshing(true);
+    lastLoad.current = Date.now();
     await Promise.all([fetchDashboardStats(), fetchTodayFollowUps()]);
     setRefreshing(false);
   };
@@ -107,7 +111,7 @@ export default function DashboardScreen() {
           <View style={styles.primaryRow}>
             {/* Today's Leads */}
             <TouchableOpacity
-              style={[styles.primaryCard, { backgroundColor: '#E8F8F2', borderColor: colors.primary }]}
+              style={[styles.primaryCard, { backgroundColor: colors.primaryLight, borderColor: colors.primary }]}
               onPress={goToTodayLeads}
               activeOpacity={0.8}
             >
@@ -125,19 +129,19 @@ export default function DashboardScreen() {
 
             {/* Previous Pending Leads */}
             <TouchableOpacity
-              style={[styles.primaryCard, { backgroundColor: '#FEF9E7', borderColor: '#F59E0B' }]}
+              style={[styles.primaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}
               onPress={goToPendingLeads}
               activeOpacity={0.8}
             >
-              <View style={[styles.primaryCardIcon, { backgroundColor: '#FEF3C7' }]}>
-                <Ionicons name="hourglass" size={28} color="#F59E0B" />
+              <View style={[styles.primaryCardIcon, { backgroundColor: colors.borderLight }]}>
+                <Ionicons name="hourglass" size={28} color={colors.textSecondary} />
               </View>
-              <Text style={[styles.primaryCardValue, { color: '#F59E0B' }]}>
+              <Text style={[styles.primaryCardValue, { color: colors.textPrimary }]}>
                 {stats.previousPendingCount}
               </Text>
               <Text style={styles.primaryCardLabel}>Previous Pending</Text>
-              <View style={[styles.goArrow, { borderColor: '#F59E0B' }]}>
-                <Ionicons name="arrow-forward" size={14} color="#F59E0B" />
+              <View style={[styles.goArrow, { borderColor: colors.border }]}>
+                <Ionicons name="arrow-forward" size={14} color={colors.textSecondary} />
               </View>
             </TouchableOpacity>
           </View>
@@ -156,22 +160,22 @@ export default function DashboardScreen() {
               icon="flame"
               label="Interested"
               value={stats.interested}
-              bgColor="#FEF2F2"
-              iconColor="#EF4444"
+              bgColor={colors.primaryLight}
+              iconColor={colors.primaryDark}
             />
             <StatCard
               icon="partly-sunny"
               label="Contacted"
               value={stats.contacted}
-              bgColor="#FEF9E7"
-              iconColor="#F59E0B"
+              bgColor={colors.primaryLight}
+              iconColor={colors.primaryDark}
             />
             <StatCard
               icon="snow"
               label="Not Interested"
               value={stats.notInterested}
-              bgColor="#EFF6FF"
-              iconColor="#3B82F6"
+              bgColor={colors.primaryLight}
+              iconColor={colors.primaryDark}
             />
           </View>
           <View style={[styles.statsRow, { marginTop: spacing.sm }]}>
@@ -179,8 +183,8 @@ export default function DashboardScreen() {
               icon="calendar-clear"
               label="Follow Ups"
               value={stats.todayFollowUps}
-              bgColor="#FEF3C7"
-              iconColor="#D97706"
+              bgColor={colors.primaryLight}
+              iconColor={colors.primaryDark}
               onPress={() => {}}
             />
             <StatCard
@@ -188,15 +192,15 @@ export default function DashboardScreen() {
               label="Monthly Conversion"
               value={stats.conversionRate}
               suffix="%"
-              bgColor="#ECFDF5"
-              iconColor="#059669"
+              bgColor={colors.primaryLight}
+              iconColor={colors.primaryDark}
             />
             <StatCard
               icon="calendar-number"
               label="Monthly  Leads"
               value={stats.monthLeadsCount}
-              bgColor="#F0F9FF"
-              iconColor={colors.primary}
+              bgColor={colors.primaryLight}
+              iconColor={colors.primaryDark}
             />
           </View>
         </View>
@@ -224,7 +228,7 @@ export default function DashboardScreen() {
             <View style={styles.followUpList}>
               {followUps.map((fu: any, index: number) => (
                 <TouchableOpacity
-                  key={index}
+                  key={fu._id || `${fu.lead?._id}-${fu.time}-${index}`}
                   style={styles.followUpItem}
                   onPress={() => navigation.navigate('LeadDetail', { leadId: fu.lead?._id })}
                 >
@@ -374,7 +378,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.08,
     shadowRadius: 4,
     borderWidth: 1,
-    borderColor: '#F0F0F0',
+    borderColor: '#F3F4F6',
   },
 
   sectionHeader: {

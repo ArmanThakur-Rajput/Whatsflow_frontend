@@ -1,5 +1,6 @@
 import React from 'react';
-import { Text, TextInput, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import KeyboardSafeView from '../../components/common/KeyboardSafeView';
+import { Text, TextInput, ScrollView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import Toast from 'react-native-toast-message';
@@ -60,7 +61,7 @@ export default function VisitCancelScreen() {
 
   return (
     <SafeAreaView style={f.screen} edges={['top', 'bottom']}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardSafeView style={{ flex: 1 }}>
         <FormHeader title="Cancel visit" subtitle="Tell us why it won't happen" onBack={() => navigation.goBack()} />
         <ScrollView contentContainerStyle={f.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <LeadSummary visit={visit} />
@@ -82,7 +83,7 @@ export default function VisitCancelScreen() {
           <HintBanner text="This visit will move to the Cancelled tab." />
         </ScrollView>
         <FooterButton label="Cancel visit" color={vc.danger} disabled={!ready} loading={saving} onPress={submit} />
-      </KeyboardAvoidingView>
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }

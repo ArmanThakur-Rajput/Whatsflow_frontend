@@ -49,7 +49,7 @@ function HL({ text, query, style }: { text: string; query: string; style?: any }
   );
 }
 const hlStyle = StyleSheet.create({
-  match: { backgroundColor: '#FFF176', color: '#1a1a1a', fontWeight: '700', borderRadius: 2 },
+  match: { backgroundColor: '#FFF176', color: '#1A1A2E', fontWeight: '700', borderRadius: 2 },
 });
 
 // ─── Search bar ───────────────────────────────────────────────────────────────
@@ -583,7 +583,7 @@ export default function ExplorePropertiesScreen() {
 
       {/* Locations */}
       {view === 'locations' && (
-        <FlatList
+        <FlatList removeClippedSubviews windowSize={7} initialNumToRender={10} maxToRenderPerBatch={8}
           data={filteredLocations}
           keyExtractor={(l) => l._id}
           contentContainerStyle={styles.listContent}
@@ -634,7 +634,7 @@ export default function ExplorePropertiesScreen() {
 
       {/* Types */}
       {view === 'types' && (
-        <FlatList
+        <FlatList removeClippedSubviews windowSize={7} initialNumToRender={10} maxToRenderPerBatch={8}
           data={filteredTypes}
           keyExtractor={(t) => t._id}
           contentContainerStyle={styles.listContent}
@@ -791,7 +791,7 @@ export default function ExplorePropertiesScreen() {
               {soldSubTab === 'sold' && (() => {
                 const soldProps = filteredProperties.filter((p) => p.status === 'sold');
                 return (
-                  <FlatList
+                  <FlatList removeClippedSubviews windowSize={7} initialNumToRender={10} maxToRenderPerBatch={8}
                     data={soldProps}
                     keyExtractor={(p) => p._id}
                     contentContainerStyle={styles.listContent}
@@ -820,7 +820,7 @@ export default function ExplorePropertiesScreen() {
               {soldSubTab === 'rented' && (() => {
                 const rentedProps = filteredProperties.filter((p) => p.status === 'rented');
                 return (
-                  <FlatList
+                  <FlatList removeClippedSubviews windowSize={7} initialNumToRender={10} maxToRenderPerBatch={8}
                     data={rentedProps}
                     keyExtractor={(p) => p._id}
                     contentContainerStyle={styles.listContent}
@@ -847,7 +847,7 @@ export default function ExplorePropertiesScreen() {
             </>
           ) : (
             // ── Available / All: flat list ────────────────────────────────────
-            <FlatList
+            <FlatList removeClippedSubviews windowSize={7} initialNumToRender={10} maxToRenderPerBatch={8}
               data={filteredProperties}
               keyExtractor={(p) => p._id}
               contentContainerStyle={styles.listContent}

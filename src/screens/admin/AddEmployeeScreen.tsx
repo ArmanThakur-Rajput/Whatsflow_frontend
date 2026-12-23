@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import KeyboardSafeView from '../../components/common/KeyboardSafeView';
 import {
   View, Text, StyleSheet, ScrollView,
-  TouchableOpacity, KeyboardAvoidingView, TextInput,
+  TouchableOpacity, TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -123,9 +124,8 @@ export default function AddEmployeeScreen() {
         </TouchableOpacity>
       </View>
 
-      <KeyboardAvoidingView
+      <KeyboardSafeView
         style={{ flex: 1 }}
-        behavior={keyboardAvoidingBehavior}
       >
         <ScrollView
           contentContainerStyle={[styles.content, { paddingBottom: 300 }]}
@@ -190,7 +190,7 @@ export default function AddEmployeeScreen() {
             </View>
           )}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }

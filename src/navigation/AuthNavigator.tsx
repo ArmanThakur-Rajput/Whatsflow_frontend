@@ -1,12 +1,13 @@
 import React from 'react';
-import { createStackNavigator } from '@react-navigation/stack';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { getStackScreenOptions } from './screenOptions';
 import LoginScreen from '../screens/auth/LoginScreen';
 
-const Stack = createStackNavigator();
+const Stack = createNativeStackNavigator();
 
 export default function AuthNavigator() {
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
+    <Stack.Navigator screenOptions={getStackScreenOptions()}>
       <Stack.Screen name="Login" component={LoginScreen} />
     </Stack.Navigator>
   );

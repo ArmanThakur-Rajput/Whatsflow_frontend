@@ -25,10 +25,10 @@ export const colors: ThemePreset & {
   statusNotInterested: string; statusBooked: string; pending: string;
 } = {
   // Default = Sky Blue (matches themeStore default)
-  id: 'sky',
-  name: 'Sky Blue',
+  id: 'cyan',
+  name: 'Cyan & White',
   primary: '#0EA5E9',
-  primaryDark: '#0284C7',
+  primaryDark: '#0EA5E9',
   primaryLight: '#E0F2FE',
   background: '#F5F7FA',
   card: '#FFFFFF',
@@ -38,17 +38,17 @@ export const colors: ThemePreset & {
   textPrimary: '#1A1A2E',
   textSecondary: '#6B7280',
   textLight: '#9CA3AF',
-  shadow: '#000000',
+  shadow: '#1A1A2E',
   // Semantic — fixed across all themes
-  error: '#EF4444',
-  success: '#10B981',
-  warning: '#F59E0B',
+  error: '#DC2626',
+  success: '#059669',
+  warning: '#D97706',
   statusNew: '#6B7280',
-  statusInterested: '#EF4444',
-  statusContacted: '#F59E0B',
-  statusNotInterested: '#3B82F6',
+  statusInterested: '#0EA5E9',
+  statusContacted: '#D97706',
+  statusNotInterested: '#6B7280',
   statusBooked: '#059669',
-  pending: '#D97706',
+  pending: '#B45309',
 };
 
 // Called by ThemeProvider whenever theme changes.

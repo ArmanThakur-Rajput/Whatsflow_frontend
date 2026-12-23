@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "669783393985",
+    "project_id": "whatslapse",
+    "storage_bucket": "whatslapse.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:669783393985:android:0585f415612d7621567640",
+        "android_client_info": {
+          "package_name": "whatsflow.velta"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBlP-w456oN4gBi7YhBKSovtlMvJN_7-p0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

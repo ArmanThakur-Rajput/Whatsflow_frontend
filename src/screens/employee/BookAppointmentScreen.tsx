@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import KeyboardSafeView from '../../components/common/KeyboardSafeView';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  KeyboardAvoidingView, TextInput, ActivityIndicator,
+  TextInput, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -161,7 +162,7 @@ export default function BookAppointmentScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <KeyboardAvoidingView behavior={keyboardAvoidingBehavior} style={{ flex: 1 }}>
+      <KeyboardSafeView style={{ flex: 1 }}>
 
         {/* ── Header ── */}
         <View style={styles.header}>
@@ -317,7 +318,7 @@ export default function BookAppointmentScreen() {
           </TouchableOpacity>
 
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }

@@ -1,8 +1,9 @@
 import React, { useState, useCallback } from 'react';
+import KeyboardSafeView from '../../components/common/KeyboardSafeView';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   RefreshControl, Alert, Linking, TextInput,
-  KeyboardAvoidingView, Platform, Modal, ScrollView,
+  Platform, Modal, ScrollView,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -53,7 +54,7 @@ function WhatsAppModal({
 
   return (
     <Modal visible={visible} transparent animationType="slide">
-      <KeyboardAvoidingView behavior={keyboardAvoidingBehavior} style={styles.modalOverlay}>
+      <KeyboardSafeView style={styles.modalOverlay}>
         <View style={styles.whatsappModal}>
           <View style={styles.modalHeader}>
             <View style={styles.waIconWrap}>
@@ -89,7 +90,7 @@ function WhatsAppModal({
             </TouchableOpacity>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardSafeView>
     </Modal>
   );
 }
@@ -280,7 +281,7 @@ export default function AppointmentsScreen() {
         )}
       </View>
 
-      <FlatList
+      <FlatList removeClippedSubviews windowSize={7} initialNumToRender={10} maxToRenderPerBatch={8}
         data={sorted}
         keyExtractor={(item) => item._id}
         renderItem={({ item }) => (
@@ -360,7 +361,7 @@ const styles = StyleSheet.create({
     padding: spacing.md + 2, marginBottom: spacing.md,
     elevation: 4, shadowColor: '#000',
     shadowOpacity: 0.09, shadowRadius: 10, shadowOffset: { width: 0, height: 3 },
-    borderWidth: 1, borderColor: '#F0F0F0',
+    borderWidth: 1, borderColor: '#F3F4F6',
   },
   cardCompleted: { opacity: 0.65, backgroundColor: '#FAFAFA' },
   cardHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md },
@@ -378,7 +379,7 @@ const styles = StyleSheet.create({
   badge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
   badgeGreen: { backgroundColor: '#059669' },
   badgeRed: { backgroundColor: '#DC2626' },
-  badgeBlue: { backgroundColor: '#2563EB' },
+  badgeBlue: { backgroundColor: '#0EA5E9' },
   badgeText: { fontSize: 11, fontWeight: '700' as any, color: '#fff' },
 
   dateTimeBlock: {

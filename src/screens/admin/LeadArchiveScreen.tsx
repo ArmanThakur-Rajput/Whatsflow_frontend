@@ -17,7 +17,7 @@ const STATUS_COLORS: Record<string, string> = {
   New: '#6B7280',
   Interested: '#EF4444',
   Contacted: '#F59E0B',
-  'Not Interested': '#3B82F6',
+  'Not Interested': '#0EA5E9',
   Pending: '#D97706',
   Deleted: '#9CA3AF',
 };
@@ -250,6 +250,11 @@ export default function LeadArchiveScreen() {
       {/* Date-grouped SectionList */}
       <SectionList
         sections={sections}
+        removeClippedSubviews={false}
+        windowSize={11}
+        initialNumToRender={12}
+        maxToRenderPerBatch={12}
+        updateCellsBatchingPeriod={30}
         keyExtractor={(item) => item._id}
         renderSectionHeader={({ section }) => (
           <SectionHeader title={section.title} count={section.data.length} />
@@ -430,7 +435,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#F0F0F0',
+    borderColor: '#F3F4F6',
     elevation: 1,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },

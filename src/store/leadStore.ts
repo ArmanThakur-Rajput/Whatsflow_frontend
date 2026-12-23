@@ -48,8 +48,13 @@ interface LeadStore {
   stats: DashboardStats;
   isLoading: boolean;
   error: string | null;
+  // Pagination for the main `leads` list (only active when fetchLeads is called with a `limit`)
+  leadsTotal: number;
+  leadsPage: number;
+  isLoadingMore: boolean;
 
   fetchLeads: (filters?: LeadFilters) => Promise<void>;
+  fetchMoreLeads: () => Promise<void>;
   fetchLeadById: (id: string) => Promise<void>;
   fetchDashboardStats: () => Promise<void>;
   fetchTodayFollowUps: () => Promise<void>;
@@ -67,6 +72,24 @@ interface LeadStore {
   fetchEmployeeArchive: (filters?: { status?: string; search?: string }) => Promise<void>;
   fetchLeadAppointment: (id: string) => Promise<any>;
 }
+
+// Last fetchLeads() query + a request counter, so fetchMoreLeads() pages through the SAME
+// query and a slow older response can never overwrite a newer one.
+let leadsQuery: any = {};
+let leadsReqId = 0;
+
+const buildLeadParams = (filters: any, page?: number) => {
+  const params = new URLSearchParams();
+  if (filters?.status) params.append('status', filters.status);
+  if (filters?.search) params.append('search', filters.search);
+  if (filters?.dateFrom) params.append('dateFrom', filters.dateFrom);
+  if (filters?.dateTo) params.append('dateTo', filters.dateTo);
+  if (filters?.limit) {
+    params.append('limit', String(filters.limit));
+    params.append('page', String(page ?? 1));
+  }
+  return params;
+};
 
 export const useLeadStore = create<LeadStore>((set, get) => ({
   leads: [],
@@ -94,20 +117,56 @@ export const useLeadStore = create<LeadStore>((set, get) => ({
   },
   isLoading: false,
   error: null,
+  leadsTotal: 0,
+  leadsPage: 1,
+  isLoadingMore: false,
 
   fetchLeads: async (filters) => {
-    set({ isLoading: true });
+    const reqId = ++leadsReqId;
+    leadsQuery = filters || {};
+    set({ isLoading: true, isLoadingMore: false });
     try {
-      const params = new URLSearchParams();
-      if (filters?.status) params.append('status', filters.status);
-      if (filters?.search) params.append('search', filters.search);
-      if ((filters as any)?.dateFrom) params.append('dateFrom', (filters as any).dateFrom);
-      if ((filters as any)?.dateTo) params.append('dateTo', (filters as any).dateTo);
-      const res = await axiosInstance.get(`/leads?${params.toString()}`);
-      set({ leads: res.data.leads || [], isLoading: false });
+      const res = await axiosInstance.get(`/leads?${buildLeadParams(filters, 1).toString()}`);
+      if (reqId !== leadsReqId) return; // a newer fetch superseded this one
+      const list = res.data.leads || [];
+      set({
+        leads: list,
+        leadsTotal: res.data.total ?? list.length,
+        leadsPage: 1,
+        isLoading: false,
+      });
     } catch (err: any) {
+      if (reqId !== leadsReqId) return;
       console.error('fetchLeads error:', err.message);
-      set({ error: err.message, isLoading: false, leads: [] });
+      set({ error: err.message, isLoading: false, leads: [], leadsTotal: 0, leadsPage: 1 });
+    }
+  },
+
+  // Next page of the last fetchLeads() query (no-op unless that query had a `limit`).
+  fetchMoreLeads: async () => {
+    const { leads, leadsTotal, leadsPage, isLoading, isLoadingMore } = get();
+    if (isLoading || isLoadingMore || !leadsQuery?.limit) return;
+    if (leads.length === 0 || leads.length >= leadsTotal) return;
+
+    const reqId = leadsReqId;
+    const nextPage = leadsPage + 1;
+    set({ isLoadingMore: true });
+    try {
+      const res = await axiosInstance.get(`/leads?${buildLeadParams(leadsQuery, nextPage).toString()}`);
+      if (reqId !== leadsReqId) return;
+      const incoming: Lead[] = res.data.leads || [];
+      const current = get().leads;
+      const seen = new Set(current.map((l) => l._id));
+      const merged = [...current, ...incoming.filter((l) => !seen.has(l._id))];
+      set({
+        leads: merged,
+        // nothing new came back -> total was stale; stop asking
+        leadsTotal: incoming.length === 0 ? merged.length : (res.data.total ?? merged.length),
+        leadsPage: nextPage,
+        isLoadingMore: false,
+      });
+    } catch (err: any) {
+      if (reqId === leadsReqId) set({ isLoadingMore: false });
     }
   },
 

@@ -3,9 +3,10 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import KeyboardSafeView from '../../components/common/KeyboardSafeView';
 import {
   View, Text, StyleSheet, TouchableOpacity, TextInput,
-  FlatList, KeyboardAvoidingView, Platform, ActivityIndicator,
+  FlatList, Platform, ActivityIndicator,
   Animated, Easing, StatusBar, Vibration, Clipboard,
   Modal, Pressable, ScrollView, Image, Linking, Share, Dimensions, ImageSourcePropType,
 } from 'react-native';
@@ -45,12 +46,12 @@ const SESSION_ID = `session_${Date.now()}`;
 // ── Design tokens (matches preview exactly) ──────────────────────────────────
 const C = {
   gradA:       '#1243A8',
-  gradB:       '#2563EB',
-  gradC:       '#3B82F6',
-  blue:        '#2563EB',
-  blueDark:    '#1D4ED8',
+  gradB:       '#0EA5E9',
+  gradC:       '#0EA5E9',
+  blue:        '#0EA5E9',
+  blueDark:    '#0EA5E9',
   chatBg:      '#F4F7FD',
-  userBubble:  '#2563EB',
+  userBubble:  '#0EA5E9',
   agentBubble: '#FFFFFF',
   green:       '#22C55E',
   red:         '#EF4444',
@@ -88,7 +89,7 @@ const DEFAULT_SUGGESTIONS = ['Show on map', 'Only ready to move', 'With parking'
 
 // Landing actions. `message` is what gets sent to the agent when tapped.
 const ACTIONS = [
-  { key: 'add',  icon: 'add-circle',    title: 'Add a Property',       sub: 'List a new property', tint: '#2563EB', bg: '#E8F0FF', message: 'Add a property' },
+  { key: 'add',  icon: 'add-circle',    title: 'Add a Property',       sub: 'List a new property', tint: '#0EA5E9', bg: '#E8F0FF', message: 'Add a property' },
   { key: 'find', icon: 'search',        title: 'Find a Property',      sub: 'Search by area, budget & BHK',            tint: '#16A34A', bg: '#E6F8EC', message: 'Find a property' },
   { key: 'req',  icon: 'document-text', title: 'Property Requirement', sub: 'Save what a client is looking for',         tint: '#D97706', bg: '#FFF3E0', message: 'Property requirement' },
 ];
@@ -141,11 +142,11 @@ function RivaAvatar({ size = 36, small = false }: { size?: number; small?: boole
       {/* Head */}
       <Ellipse cx="31" cy="21" rx="11" ry="12" fill={small ? 'white' : C.blueDark} opacity={small ? '0.9' : '1'} />
       {/* Face */}
-      <Ellipse cx="31" cy="23" rx="8.5" ry="9" fill={small ? 'rgba(255,255,255,0.85)' : '#DBEAFE'} />
+      <Ellipse cx="31" cy="23" rx="8.5" ry="9" fill={small ? 'rgba(255,255,255,0.85)' : '#E0F2FE'} />
       {/* Body/shoulders */}
       <Path d="M10 58 C10 41 17 35 31 35 C45 35 52 41 52 58Z" fill={small ? 'white' : C.blueDark} opacity={small ? '0.75' : '1'} />
       {/* Collar highlight */}
-      <Path d="M25 35 L31 42 L37 35" fill={small ? 'rgba(255,255,255,0.5)' : '#EFF6FF'} opacity="0.8" />
+      <Path d="M25 35 L31 42 L37 35" fill={small ? 'rgba(255,255,255,0.5)' : '#E0F2FE'} opacity="0.8" />
       {/* Face highlight */}
       <Ellipse cx="27.5" cy="21" rx="2" ry="2.5" fill="white" opacity="0.2" />
     </Svg>
@@ -246,10 +247,10 @@ const pcS = StyleSheet.create({
   sub:        { fontSize: 10, color: '#6B7280', paddingHorizontal: 10, paddingBottom: 5 },
   divider:    { height: 1, backgroundColor: C.cardBorder },
   row:        { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 7 },
-  rowBorder:  { borderBottomWidth: 1, borderBottomColor: '#EFF6FF' },
+  rowBorder:  { borderBottomWidth: 1, borderBottomColor: '#E0F2FE' },
   label:      { flex: 1, fontSize: 12, color: C.textSec },
   val:        { fontSize: 12, fontWeight: '700', color: C.textNavy },
-  confirm:    { flexDirection: 'row', alignItems: 'flex-start', gap: 5, backgroundColor: '#EFF6FF', marginHorizontal: 7, marginTop: 7, borderRadius: 7, padding: 8 },
+  confirm:    { flexDirection: 'row', alignItems: 'flex-start', gap: 5, backgroundColor: '#E0F2FE', marginHorizontal: 7, marginTop: 7, borderRadius: 7, padding: 8 },
   confirmTxt: { flex: 1, fontSize: 10.5, color: C.blue, lineHeight: 15.5, fontWeight: '600' },
   btnRow:     { flexDirection: 'row', gap: 8, padding: 8, paddingTop: 6 },
   btn:        { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 10, paddingVertical: 10, elevation: 2, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
@@ -321,7 +322,7 @@ function EntryOverlay({ onReveal, onDone }: { onReveal: () => void; onDone: () =
   return (
     <Animated.View style={[eoS.overlay, { opacity }]}>
       <Pressable style={{ flex: 1 }} onPress={exit}>
-        <LinearGradient colors={['#FFFFFF', '#EEF4FF', '#DDE9FF']} style={eoS.grad}>
+        <LinearGradient colors={['#FFFFFF', '#E0F2FE', '#DDE9FF']} style={eoS.grad}>
           <Animated.View style={[eoS.center, { transform: [{ scale: opacity.interpolate({ inputRange: [0, 1], outputRange: [1.08, 1] }) }] }]}>
             <View style={eoS.stage}>
               {ripples.map((r, i) => (
@@ -353,7 +354,7 @@ const eoS = StyleSheet.create({
   center:   { alignItems: 'center' },
   stage:    { width: 112, height: 112, alignItems: 'center', justifyContent: 'center', marginBottom: 28 },
   ripple:   { position: 'absolute', width: 112, height: 112, borderRadius: 56, borderWidth: 2, borderColor: C.blue, backgroundColor: 'rgba(37,99,235,0.06)' },
-  portrait: { width: 112, height: 112, borderRadius: 56, backgroundColor: '#CFE0FF', borderWidth: 3, borderColor: C.white, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', elevation: 10, shadowColor: '#1E3A8A', shadowOpacity: 0.22, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
+  portrait: { width: 112, height: 112, borderRadius: 56, backgroundColor: '#BAE6FD', borderWidth: 3, borderColor: C.white, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', elevation: 10, shadowColor: '#0C4A6E', shadowOpacity: 0.22, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
   name:     { fontSize: 28, fontWeight: '800', color: C.ink, letterSpacing: 0.2 },
   tagline:  { fontSize: 13.5, fontWeight: '600', color: C.blue, marginTop: 6 },
 });
@@ -410,7 +411,7 @@ const greeting = () => {
 
 function Hero({ onAction, disabled }: { onAction: (msg: string) => void; disabled: boolean }) {
   return (
-    <LinearGradient colors={['#FFFFFF', '#EEF4FF', '#DDE9FF']} style={{ flex: 1 }}>
+    <LinearGradient colors={['#FFFFFF', '#E0F2FE', '#DDE9FF']} style={{ flex: 1 }}>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={hrS.wrap} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <View style={hrS.greetRow}>
           <PortraitPop />
@@ -446,14 +447,14 @@ const hrS = StyleSheet.create({
   wrap:     { padding: 18, paddingTop: 26, paddingBottom: 30 },
   greetRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 28 },
   glow:     { width: 144, height: 144, borderRadius: 72, backgroundColor: 'rgba(37,99,235,0.08)', alignItems: 'center', justifyContent: 'center' },
-  portrait: { width: 124, height: 124, borderRadius: 62, backgroundColor: '#CFE0FF', borderWidth: 3, borderColor: C.white, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', elevation: 6, shadowColor: '#1E3A8A', shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
+  portrait: { width: 124, height: 124, borderRadius: 62, backgroundColor: '#BAE6FD', borderWidth: 3, borderColor: C.white, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', elevation: 6, shadowColor: '#0C4A6E', shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
   onlineDot:{ position: 'absolute', right: 16, bottom: 16, width: 18, height: 18, borderRadius: 9, backgroundColor: C.green, borderWidth: 3, borderColor: C.white },
-  bubble:   { flex: 1, marginLeft: -4, backgroundColor: C.white, borderRadius: 20, borderTopLeftRadius: 6, padding: 16, elevation: 4, shadowColor: '#1E3A8A', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
+  bubble:   { flex: 1, marginLeft: -4, backgroundColor: C.white, borderRadius: 20, borderTopLeftRadius: 6, padding: 16, elevation: 4, shadowColor: '#0C4A6E', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
   hi:       { fontSize: 18, fontWeight: '800', color: C.ink },
-  hiSub:    { fontSize: 13, lineHeight: 20, color: '#4B5563', marginTop: 5 },
+  hiSub:    { fontSize: 13, lineHeight: 20, color: '#6B7280', marginTop: 5 },
   section:  { fontSize: 15, fontWeight: '700', color: C.ink, marginBottom: 12, marginLeft: 2 },
   row:      { flexDirection: 'row', gap: 12, marginBottom: 12 },
-  card:     { backgroundColor: C.white, borderRadius: 22, borderWidth: 1, borderColor: '#E3ECFB', elevation: 4, shadowColor: '#1E3A8A', shadowOpacity: 0.07, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
+  card:     { backgroundColor: C.white, borderRadius: 22, borderWidth: 1, borderColor: '#E0F2FE', elevation: 4, shadowColor: '#0C4A6E', shadowOpacity: 0.07, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
   cardTall: { flex: 1, padding: 16, minHeight: 142 },
   cardWide: { flexDirection: 'row', alignItems: 'center', padding: 16 },
   tile:     { width: 52, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
@@ -483,7 +484,7 @@ function PropertyResultCard({ p, onOpen }: { p: PropertyItem; onOpen: (p: Proper
       <View>
         {p.image && !imgFail
           ? <Image source={{ uri: p.image }} style={prS.img} resizeMode="cover" onError={() => setImgFail(true)} />
-          : <LinearGradient colors={['#CFE0FF', '#EEF4FF']} style={[prS.img, prS.ph]}>
+          : <LinearGradient colors={['#BAE6FD', '#E0F2FE']} style={[prS.img, prS.ph]}>
               <View style={prS.phCircle}><Ionicons name="home" size={26} color={C.blue} /></View>
               <Text style={prS.phTxt}>Photos coming soon</Text>
             </LinearGradient>}
@@ -529,7 +530,7 @@ function PropertyResultCard({ p, onOpen }: { p: PropertyItem; onOpen: (p: Proper
 
 function PropertyCarousel({ items, onOpen }: { items: PropertyItem[]; onOpen: (p: PropertyItem) => void }) {
   return (
-    <FlatList
+    <FlatList removeClippedSubviews windowSize={7} initialNumToRender={10} maxToRenderPerBatch={8}
       horizontal
       data={items}
       keyExtractor={p => p.id}
@@ -556,7 +557,7 @@ function SuggestionChips({ items, onPick }: { items: string[]; onPick: (t: strin
   );
 }
 const prS = StyleSheet.create({
-  card:     { width: CARD_W, backgroundColor: C.white, borderRadius: 22, overflow: 'hidden', borderWidth: 1, borderColor: '#E3ECFB', elevation: 4, shadowColor: '#1E3A8A', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 4 } },
+  card:     { width: CARD_W, backgroundColor: C.white, borderRadius: 22, overflow: 'hidden', borderWidth: 1, borderColor: '#E0F2FE', elevation: 4, shadowColor: '#0C4A6E', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 4 } },
   img:      { width: '100%', height: 150 },
   ph:       { alignItems: 'center', justifyContent: 'center' },
   phCircle: { width: 52, height: 52, borderRadius: 26, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', elevation: 2 },
@@ -566,13 +567,13 @@ const prS = StyleSheet.create({
   verTxt:   { fontSize: 11, fontWeight: '700', color: '#15803D' },
   body:     { padding: 12 },
   title:    { fontSize: 15, fontWeight: '800', color: C.ink },
-  society:  { fontSize: 12.5, color: '#4B5563', marginTop: 2 },
+  society:  { fontSize: 12.5, color: '#6B7280', marginTop: 2 },
   locRow:   { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
   loc:      { fontSize: 12, color: '#6B7280', flex: 1 },
   price:    { fontSize: 21, fontWeight: '800', color: C.ink, marginTop: 8 },
   stats:    { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 6, marginTop: 8 },
   stat:     { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  statTxt:  { fontSize: 12, color: '#4B5563' },
+  statTxt:  { fontSize: 12, color: '#6B7280' },
   btns:     { flexDirection: 'row', gap: 8, marginTop: 12 },
   view:     { flex: 1, backgroundColor: '#EAF1FF', borderRadius: 12, paddingVertical: 10, alignItems: 'center' },
   viewTxt:  { fontSize: 13, fontWeight: '700', color: C.blue },
@@ -646,7 +647,7 @@ const bS = StyleSheet.create({
   rowR:     { justifyContent: 'flex-end' },
   rowL:     { justifyContent: 'flex-start' },
   av:       { width: 30, height: 30, borderRadius: 15, backgroundColor: C.blue, alignItems: 'center', justifyContent: 'center', marginRight: 7, marginBottom: 2 },
-  bubble:   { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10, elevation: 2, shadowColor: '#1E3A8A', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 8 },
+  bubble:   { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10, elevation: 2, shadowColor: '#0C4A6E', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 8 },
   bUser:    { backgroundColor: C.userBubble, borderBottomRightRadius: 4 },
   bAgent:   { backgroundColor: C.agentBubble, borderBottomLeftRadius: 4, borderWidth: 1, borderColor: '#E6EDFB' },
   text:     { fontSize: 14, lineHeight: 21 },
@@ -947,7 +948,7 @@ export default function AgentScreen() {
           </View>
         </View>
 
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <KeyboardSafeView style={{ flex: 1 }}>
 
           {/* ── Orb hero or Chat list ── */}
           {orbMode ? (
@@ -955,7 +956,7 @@ export default function AgentScreen() {
               <Hero onAction={sendToWebhook} disabled={thinking || micState !== "idle"} />
             </HeroPlayCtx.Provider>
           ) : (
-            <FlatList
+            <FlatList removeClippedSubviews windowSize={7} initialNumToRender={10} maxToRenderPerBatch={8}
               ref={listRef}
               data={msgs}
               keyExtractor={m => m.id}
@@ -1002,7 +1003,7 @@ export default function AgentScreen() {
             <Text style={s.powered}>Powered by Riva AI · Property Assistant</Text>
           </View>
 
-        </KeyboardAvoidingView>
+        </KeyboardSafeView>
       </SafeAreaView>
 
       {/* Opening animation */}
@@ -1043,7 +1044,7 @@ const s = StyleSheet.create({
   liveStop:   { padding: 4, backgroundColor: '#FEE2E2', borderRadius: 7 },
   inputRow:   { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   micBtn:     { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5 },
-  inputWrap:  { flex: 1, flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#F3F6FC', borderRadius: 24, borderWidth: 1, borderColor: '#E3ECFB', paddingLeft: 13, paddingRight: 6, paddingVertical: 5 },
+  inputWrap:  { flex: 1, flexDirection: 'row', alignItems: 'flex-end', backgroundColor: '#F5F7FA', borderRadius: 24, borderWidth: 1, borderColor: '#E0F2FE', paddingLeft: 13, paddingRight: 6, paddingVertical: 5 },
   input:      { flex: 1, fontSize: 14.5, color: C.text, maxHeight: 100, paddingVertical: 4, paddingRight: 6 },
   sendBtn:    { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   powered:    { textAlign: 'center', fontSize: 9.5, color: '#9CA3AF', marginTop: 5, marginBottom: 1 },
